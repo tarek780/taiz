@@ -1,9 +1,11 @@
 //! Minimal workspace foundation crate for the `taiz` proxy runtime.
 //!
-//! Engine abstractions, runtime lifecycle, and proxy behavior are deferred
+//! Exports domain models (`domain`) and runtime snapshot lifecycle (`runtime`).
+//! Engine abstractions, Pingora integration, and proxy behavior remain deferred
 //! to subsequent work packages.
 
 pub use taiz_domain as domain;
+pub mod runtime;
 
 /// Returns the canonical project name.
 #[must_use]
