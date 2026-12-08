@@ -1,0 +1,12 @@
+[package]
+name = "taiz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+taiz-domain = { path = "../taiz-domain" }
+
+[lints]
+workspace = true
