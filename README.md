@@ -16,16 +16,17 @@ smoke tests. No proxy listener or Pingora integration exists yet.
 ## Workspace layout
 
 - `Cargo.toml` — Cargo workspace root (`resolver = "3"`, `edition = "2024"`,
-  `rust-version = "1.85"`, `unsafe_code = "forbid"`).
+  `rust-version = "1.100"`, `unsafe_code = "forbid"`).
 - `rust-toolchain.toml` — Pins the `stable` channel with `rustfmt` and `clippy`.
 - `crates/taiz/` — Initial foundation crate (`lib.rs`, `main.rs`, `tests/smoke.rs`).
+- `crates/taiz-domain/` — Engine-independent domain models and validation contracts (`domain-v1`).
 - `.github/workflows/ci.yml` — Linux CI running formatting, clippy, tests, and check on
   `ubuntu-24.04`.
 
 ### Toolchain and edition rationale
 
-- **Edition 2024 / MSRV 1.85**: Uses the current Rust 2024 edition with a deliberate
-  minimum supported Rust version of `1.85` (tested on `rustc 1.100.0`).
+- **Edition 2024 / MSRV 1.100**: Uses the Rust 2024 edition targeting `rust-version = "1.100"`
+  (verified on `rustc 1.100.0`).
 - **Channel `stable` in `rust-toolchain.toml`**: Ensures offline local environments and
   GitHub Actions CI (`dtolnay/rust-toolchain@stable`) agree on `rustfmt` and `clippy`
   components without pinning a patch-specific toolchain name.
