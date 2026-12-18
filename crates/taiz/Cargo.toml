@@ -6,11 +6,12 @@ rust-version.workspace = true
 description.workspace = true
 license.workspace = true
 repository.workspace = true
+readme.workspace = true
 
 [dependencies]
 arc-swap = "=1.9.5"
 pingora = { version = "=0.9.1", features = ["proxy"] }
-taiz-domain = { version = "0.1.0", path = "../taiz-domain" }
+taiz-domain = { version = "0.1.2", path = "../taiz-domain" }
 
 
 [lints]

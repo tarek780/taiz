@@ -246,8 +246,11 @@ fn contract_descriptor_capabilities_and_public_api_boundary() -> Result<(), Box<
         }
     }
 
-    let domain_cargo = std::fs::read_to_string(manifest_dir.join("../taiz-domain/Cargo.toml"))?;
-    assert!(!domain_cargo.contains("pingora"));
+    let domain_cargo_path = manifest_dir.join("../taiz-domain/Cargo.toml");
+    if domain_cargo_path.exists() {
+        let domain_cargo = std::fs::read_to_string(domain_cargo_path)?;
+        assert!(!domain_cargo.contains("pingora"));
+    }
 
     Ok(())
 }
