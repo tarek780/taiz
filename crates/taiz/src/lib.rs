@@ -5,6 +5,9 @@
 //! to subsequent work packages.
 
 pub use taiz_domain as domain;
+pub mod engine;
+pub mod pipeline;
+pub mod routing;
 pub mod runtime;
 
 /// Returns the canonical project name.

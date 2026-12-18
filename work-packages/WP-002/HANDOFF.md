@@ -85,6 +85,15 @@ Environment: `Pop!_OS 24.04 LTS` (`x86_64`, Linux `7.1.5-76070105-generic`), `ru
 - `cargo test --workspace --all-features` — exit `0` (`1` `taiz` unit test + `2` `taiz` smoke tests + `7` `taiz-domain` contract tests + `1` `compile_fail` doctest = `11` passed, `0` failed, `0` ignored)
 - `cargo check --workspace --all-targets --all-features` — exit `0`
 
+### Joint-batch addendum re-verification (2026-12-17)
+
+- **Base commit**: `5675562` (`main`, dirty working tree with addendum updates)
+- **Additional checks**:
+  - `cargo test -p taiz-domain --offline` — exit `0` (`7` contract tests + `1` `compile_fail` doctest passed, `0` failed, `0` ignored; includes endpoint `?query`/`#frag` rejection, per-group `BackendId` scoping across multiple groups, and `DomainErrorCode` uniqueness across all 11 variants).
+  - `cargo tree -p taiz-domain -e normal --offline` — zero external dependencies.
+  - `work-packages/WP-002/contracts/domain-v1.md` updated to state explicit ASCII LDH / non-IDNA DNS policy.
+- **Reviewer acceptance**: Project owner (`Accepted` on `2026-12-08`, re-verified `2026-12-17`).
+
 ## Known limitations
 
 - No HTTP request/response types, router matching execution, DNS resolution, load-balancing state, health checking, TLS/PKI configuration, or config-file parsing exist yet (all intentionally deferred to WP-003 through WP-012).

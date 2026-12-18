@@ -31,3 +31,18 @@
 - Status: Accepted
 - Decision: AI coding tools may assist development externally, but the product itself
   does not include AI functionality.
+
+## ADR-005 — Engine-neutral HTTP pipeline and dispatch seam
+
+- Status: Accepted (2026-12-18; see `decisions/proposals/ADR-005-proposal-http-pipeline-dispatch-seam.md`)
+- Decision: Expose a minimal engine-neutral `taiz::pipeline` module (`RequestDescription`,
+  `RequestContext`, `DispatchPlan`, `RequestDispatcher`, `PipelineObserver`,
+  `PipelineError`, `RequestOutcome`) consumed by adapters and implemented by WP-007+.
+- Boundary: Pingora request/session/peer/error types stay private inside `engine::pingora`;
+  fixed upstream dispatchers are permitted only in test code.
+
+## ADR-006 — Path-prefix segment boundaries, authority normalization, candidate ordering, and WP-007/WP-008 seams
+
+- Status: Proposed (2026-12-18; see `decisions/proposals/ADR-006-proposal-routing-semantics-and-seams.md`)
+- Decision: Clarify `domain-v1` `PathPrefix::matches_path` as verbatim, case-sensitive, segment-boundary matching (`/` matches `/...`, `/api/` matches `/api/...`, `/api` matches `/api` or `/api/...` and never `/apix`); normalize HTTP authority host/port into `taiz_domain::Host`; order `UpstreamCandidates` canonically by `BackendId`; expose `taiz::routing` (`RoutingInput`, `RouteMatcher`, `UpstreamRegistry`, proposed `BackendSelector`, `RoutedDispatcher`).
+- Boundary: Zero Pingora/Hyper/Tokio types in `taiz::routing`; no DNS lookup, load-balancing selection, health checks, or speculative trie dependency in WP-007.

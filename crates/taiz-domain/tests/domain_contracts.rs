@@ -255,6 +255,18 @@ fn ports_and_endpoints_enforce_bounds_and_syntax() -> Result<(), Box<dyn Error>>
         })
     ));
     assert!(matches!(
+        UpstreamEndpoint::parse("http://example.com:80?x=1"),
+        Err(DomainError::InvalidEndpoint {
+            reason: EndpointErrorKind::UnexpectedPathOrQuery
+        })
+    ));
+    assert!(matches!(
+        UpstreamEndpoint::parse("http://example.com:80#frag"),
+        Err(DomainError::InvalidEndpoint {
+            reason: EndpointErrorKind::UnexpectedPathOrQuery
+        })
+    ));
+    assert!(matches!(
         UpstreamEndpoint::parse("http://example.com"),
         Err(DomainError::InvalidEndpoint {
             reason: EndpointErrorKind::MissingPort
@@ -373,6 +385,35 @@ fn routes_validate_prefixes_methods_and_precedence() -> Result<(), Box<dyn Error
     assert!(!any_host_api_explicit.conflicts_with(&any_host_api_any_method));
     assert!(!specific_short.conflicts_with(&any_host_long));
 
+    // PathPrefix::matches_path semantics (`domain-v1` / `ADR-006`):
+    let root_p = PathPrefix::root();
+    let api_p = PathPrefix::new("/api")?;
+    let api_slash_p = PathPrefix::new("/api/")?;
+    let pct_p = PathPrefix::new("/api%2Fv1")?;
+
+    assert!(root_p.matches_path("/"));
+    assert!(root_p.matches_path("/anything"));
+    assert!(!root_p.matches_path(""));
+    assert!(!root_p.matches_path("no-leading-slash"));
+
+    assert!(api_p.matches_path("/api"));
+    assert!(api_p.matches_path("/api/"));
+    assert!(api_p.matches_path("/api/v1"));
+    assert!(api_p.matches_path("/api//v1"));
+    assert!(!api_p.matches_path("/apix"));
+    assert!(!api_p.matches_path("//api"));
+    assert!(!api_p.matches_path("/API"));
+
+    assert!(api_slash_p.matches_path("/api/"));
+    assert!(api_slash_p.matches_path("/api/v1"));
+    assert!(!api_slash_p.matches_path("/api"));
+    assert!(!api_slash_p.matches_path("/apix/"));
+
+    assert!(pct_p.matches_path("/api%2Fv1"));
+    assert!(pct_p.matches_path("/api%2Fv1/items"));
+    assert!(!pct_p.matches_path("/api/v1"));
+    assert!(!pct_p.matches_path("/api%2fv1"));
+
     Ok(())
 }
 
@@ -447,6 +488,21 @@ fn upstream_groups_and_snapshot_aggregate_validation() -> Result<(), Box<dyn Err
     assert_eq!(snap_a.upstream_groups().count(), 1);
     assert!(group.backend(&BackendId::new("b1")?).is_some());
     assert!(group.backend(&BackendId::new("missing")?).is_none());
+
+    // Backend ID uniqueness is scoped per UpstreamGroup, so another group may reuse "b1".
+    let second_group = UpstreamGroup::new(
+        UpstreamGroupId::new("secondary")?,
+        [Backend::new(
+            BackendId::new("b1")?,
+            UpstreamEndpoint::parse("https://127.0.0.2:8443")?,
+        )],
+    )?;
+    let snap_multi_group = DomainSnapshot::new(
+        RuntimeGeneration::new(1),
+        [r_get.clone()],
+        [group.clone(), second_group],
+    )?;
+    assert_eq!(snap_multi_group.upstream_groups().count(), 2);
 
     // Duplicate upstream group ID rejected.
     assert!(matches!(
@@ -553,6 +609,23 @@ fn errors_expose_stable_codes_and_readable_display() -> Result<(), Box<dyn Error
         assert!(!err.code().as_str().is_empty());
         assert!(!err.to_string().is_empty());
     }
+
+    let all_codes = [
+        DomainErrorCode::InvalidIdentifier,
+        DomainErrorCode::InvalidHost,
+        DomainErrorCode::InvalidPort,
+        DomainErrorCode::InvalidEndpoint,
+        DomainErrorCode::InvalidRoute,
+        DomainErrorCode::DuplicateRouteId,
+        DomainErrorCode::AmbiguousRoute,
+        DomainErrorCode::DuplicateUpstreamGroupId,
+        DomainErrorCode::EmptyUpstreamGroup,
+        DomainErrorCode::DuplicateBackendId,
+        DomainErrorCode::MissingUpstreamGroup,
+    ];
+    let unique_strs: std::collections::BTreeSet<&str> =
+        all_codes.iter().map(|c| c.as_str()).collect();
+    assert_eq!(unique_strs.len(), all_codes.len());
 
     Ok(())
 }

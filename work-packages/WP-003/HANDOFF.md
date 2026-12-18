@@ -94,5 +94,12 @@ Confirmed: no Pingora, Tokio, Hyper, `ArcSwap`, or `Mutex` types appear in `taiz
 ### Decision proposals
 None. No accepted architecture decision was modified.
 
+### Joint-batch addendum re-verification (2026-12-17)
+
+- **Base commit**: `5675562` (`main`, dirty working tree with addendum updates)
+- **Additional test**: `stale_writer_rejected_after_higher_generation_publishes` in `crates/taiz/tests/runtime_lifecycle.rs` (deterministic `mpsc` barrier proving lower-generation writer is rejected after higher generation publishes).
+- **Commands**: `cargo test -p taiz --offline` (`20` tests passed across `taiz`: `3` unit + `4` engine + `5` joint integration + `6` runtime lifecycle + `2` smoke, `0` failed, `0` ignored) and `cargo tree -p taiz -e normal --offline` (`arc-swap v1.9.5` -> `rustversion v1.0.23`, `taiz-domain v0.1.1`).
+- **Reviewer acceptance**: Project owner (`Accepted` on `2026-12-17`).
+
 ### Status
-`Review Required`
+`Accepted`

@@ -1,0 +1,211 @@
+//! Per-request context, bounded outcomes, and safe diagnostics observer.
+
+use std::sync::Arc;
+
+use taiz_domain::RuntimeGeneration;
+
+use crate::pipeline::dispatch::DispatchPlan;
+use crate::pipeline::error::PipelineErrorCode;
+use crate::pipeline::request::RequestDescription;
+use crate::runtime::RuntimeHandle;
+
+/// Bounded terminal outcome emitted at request completion or cancellation.
+///
+/// Contains only status codes, error classifications, and byte counters — never
+/// internal addresses, headers, credentials, or body bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestOutcome {
+    /// Upstream proxy flow completed and relayed a response.
+    Completed {
+        /// Final downstream HTTP status code.
+        status: u16,
+        /// Request body payload bytes forwarded.
+        request_body_bytes: u64,
+        /// Response body payload bytes forwarded.
+        response_body_bytes: u64,
+    },
+    /// Request terminated locally with an early product response before upstream fetch.
+    EarlyResponse {
+        /// Downstream HTTP status code returned.
+        status: u16,
+    },
+    /// Request failed with a typed pipeline error.
+    Failed {
+        /// Stable machine-readable error code.
+        code: PipelineErrorCode,
+        /// HTTP status code written to downstream, if still writable.
+        status: Option<u16>,
+        /// Request body payload bytes observed before failure.
+        request_body_bytes: u64,
+        /// Response body payload bytes observed before failure.
+        response_body_bytes: u64,
+    },
+    /// Downstream disconnected or cancelled before completion.
+    DownstreamCancelled {
+        /// Request body payload bytes observed before cancellation.
+        request_body_bytes: u64,
+        /// Response body payload bytes observed before cancellation.
+        response_body_bytes: u64,
+    },
+}
+
+/// Optional bounded observer notified at most once when a request finishes or cancels.
+pub trait PipelineObserver: Send + Sync {
+    /// Records the request's immutable runtime generation and terminal outcome.
+    fn on_request_complete(&self, generation: RuntimeGeneration, outcome: &RequestOutcome);
+}
+
+/// Isolated per-request state created at admission and dropped at request end.
+///
+/// Holds exactly one immutable [`RuntimeHandle`] for the full request lifetime.
+pub struct RequestContext {
+    runtime_handle: RuntimeHandle,
+    request: Option<RequestDescription>,
+    plan: Option<DispatchPlan>,
+    request_body_bytes: u64,
+    response_body_bytes: u64,
+    upstream_status: Option<u16>,
+    recorded_error: Option<PipelineErrorCode>,
+    terminal_outcome: Option<RequestOutcome>,
+    observer: Option<Arc<dyn PipelineObserver>>,
+}
+
+impl RequestContext {
+    /// Creates an isolated per-request context bound to `runtime_handle`.
+    #[must_use]
+    pub fn new(runtime_handle: RuntimeHandle, observer: Option<Arc<dyn PipelineObserver>>) -> Self {
+        Self {
+            runtime_handle,
+            request: None,
+            plan: None,
+            request_body_bytes: 0,
+            response_body_bytes: 0,
+            upstream_status: None,
+            recorded_error: None,
+            terminal_outcome: None,
+            observer,
+        }
+    }
+
+    /// Returns the immutable runtime handle captured at request admission.
+    #[must_use]
+    pub const fn runtime_handle(&self) -> &RuntimeHandle {
+        &self.runtime_handle
+    }
+
+    /// Returns the runtime generation bound to this request.
+    #[must_use]
+    pub fn generation(&self) -> RuntimeGeneration {
+        self.runtime_handle.generation()
+    }
+
+    /// Stores the validated request description created at admission.
+    pub fn set_request(&mut self, request: RequestDescription) {
+        self.request = Some(request);
+    }
+
+    /// Returns the request description if already captured.
+    #[must_use]
+    pub const fn request(&self) -> Option<&RequestDescription> {
+        self.request.as_ref()
+    }
+
+    /// Stores the dispatch plan produced for this request.
+    pub fn set_plan(&mut self, plan: DispatchPlan) {
+        self.plan = Some(plan);
+    }
+
+    /// Returns the dispatch plan if already resolved.
+    #[must_use]
+    pub const fn plan(&self) -> Option<&DispatchPlan> {
+        self.plan.as_ref()
+    }
+
+    /// Accumulates streamed request body payload bytes.
+    pub fn record_request_body_bytes(&mut self, bytes: u64) {
+        self.request_body_bytes = self.request_body_bytes.saturating_add(bytes);
+    }
+
+    /// Accumulates streamed response body payload bytes.
+    pub fn record_response_body_bytes(&mut self, bytes: u64) {
+        self.response_body_bytes = self.response_body_bytes.saturating_add(bytes);
+    }
+
+    /// Returns the count of streamed request body bytes observed so far.
+    #[must_use]
+    pub const fn request_body_bytes(&self) -> u64 {
+        self.request_body_bytes
+    }
+
+    /// Returns the count of streamed response body bytes observed so far.
+    #[must_use]
+    pub const fn response_body_bytes(&self) -> u64 {
+        self.response_body_bytes
+    }
+
+    /// Records the upstream HTTP status code observed from upstream response headers.
+    pub fn record_upstream_status(&mut self, status: u16) {
+        self.upstream_status = Some(status);
+    }
+
+    /// Returns the recorded upstream HTTP status code, if any.
+    #[must_use]
+    pub const fn upstream_status(&self) -> Option<u16> {
+        self.upstream_status
+    }
+
+    /// Records the first pipeline error classification observed during execution.
+    pub fn record_error(&mut self, code: PipelineErrorCode) {
+        if self.recorded_error.is_none() {
+            self.recorded_error = Some(code);
+        }
+    }
+
+    /// Returns the recorded pipeline error code, if any.
+    #[must_use]
+    pub const fn recorded_error(&self) -> Option<PipelineErrorCode> {
+        self.recorded_error
+    }
+
+    /// Finalizes the request outcome and notifies the optional observer at most once.
+    pub fn finalize(&mut self, outcome: RequestOutcome) {
+        if self.terminal_outcome.is_some() {
+            return;
+        }
+        self.terminal_outcome = Some(outcome);
+        if let Some(observer) = self.observer.as_ref() {
+            observer.on_request_complete(self.runtime_handle.generation(), &outcome);
+        }
+    }
+
+    /// Returns the finalized outcome if [`Self::finalize`] has been called.
+    #[must_use]
+    pub const fn terminal_outcome(&self) -> Option<RequestOutcome> {
+        self.terminal_outcome
+    }
+}
+
+impl Drop for RequestContext {
+    fn drop(&mut self) {
+        if self.terminal_outcome.is_none() {
+            let fallback = match self.recorded_error {
+                Some(PipelineErrorCode::DownstreamDisconnected) | None => {
+                    RequestOutcome::DownstreamCancelled {
+                        request_body_bytes: self.request_body_bytes,
+                        response_body_bytes: self.response_body_bytes,
+                    }
+                }
+                Some(code) => RequestOutcome::Failed {
+                    code,
+                    status: code.client_http_status(),
+                    request_body_bytes: self.request_body_bytes,
+                    response_body_bytes: self.response_body_bytes,
+                },
+            };
+            self.terminal_outcome = Some(fallback);
+            if let Some(observer) = self.observer.as_ref() {
+                observer.on_request_complete(self.runtime_handle.generation(), &fallback);
+            }
+        }
+    }
+}

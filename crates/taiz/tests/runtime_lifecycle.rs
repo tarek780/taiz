@@ -318,3 +318,46 @@ fn competing_writers_never_regress_active_generation() -> Result<(), Box<dyn Err
 
     Ok(())
 }
+
+#[test]
+fn stale_writer_rejected_after_higher_generation_publishes() -> Result<(), Box<dyn Error>> {
+    let store = RuntimeStore::new(snapshot_with_marker(10)?);
+    let candidate_11 = snapshot_with_marker(11)?;
+    let candidate_12 = snapshot_with_marker(12)?;
+
+    let (pub_12_done_tx, pub_12_done_rx) = mpsc::channel();
+    let (writer_11_done_tx, writer_11_done_rx) = mpsc::channel();
+
+    let s11 = store.clone();
+    let t11 = thread::spawn(move || {
+        // Wait deterministically until generation 12 has completed publication.
+        if pub_12_done_rx.recv_timeout(BOUNDED_WAIT).is_err() {
+            let _ = writer_11_done_tx.send(Err("timed out waiting for writer 12".to_string()));
+            return;
+        }
+        let outcome = s11.publish(candidate_11).map(|h| h.generation().value());
+        let _ = writer_11_done_tx.send(Ok(outcome));
+    });
+
+    // Higher generation publishes first.
+    let published_12 = store.publish(candidate_12)?;
+    assert_eq!(published_12.generation(), RuntimeGeneration::new(12));
+    pub_12_done_tx
+        .send(())
+        .map_err(|_| "failed to signal writer 11")?;
+
+    let writer_11_outcome = writer_11_done_rx.recv_timeout(BOUNDED_WAIT)??;
+    t11.join().map_err(|_| "writer 11 thread panicked")?;
+
+    assert_eq!(
+        writer_11_outcome,
+        Err(RuntimePublishError::GenerationNotNewer {
+            active: RuntimeGeneration::new(12),
+            candidate: RuntimeGeneration::new(11),
+        })
+    );
+    assert_eq!(store.active_generation(), RuntimeGeneration::new(12));
+    assert_eq!(assert_handle_self_consistent(&store.acquire())?, 12);
+
+    Ok(())
+}

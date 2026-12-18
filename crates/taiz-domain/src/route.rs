@@ -79,6 +79,27 @@ impl PathPrefix {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// Matches a request path against this prefix using verbatim, case-sensitive,
+    /// segment-boundary semantics (`domain-v1` / `ADR-006`).
+    ///
+    /// - Returns `false` if `request_path` does not start with `'/'`.
+    /// - Root `"/"` matches any `'/'`-prefixed request path.
+    /// - A trailing-slash prefix (e.g. `"/api/"`) matches iff `request_path.starts_with(prefix)`.
+    /// - A non-trailing-slash prefix (e.g. `"/api"`) matches iff `request_path == prefix`
+    ///   or the byte immediately following `prefix` in `request_path` is `'/'`.
+    #[must_use]
+    pub fn matches_path(&self, request_path: &str) -> bool {
+        if !request_path.starts_with('/') {
+            return false;
+        }
+        let prefix = self.as_str();
+        if prefix == "/" || prefix.ends_with('/') {
+            return request_path.starts_with(prefix);
+        }
+        request_path.starts_with(prefix)
+            && matches!(request_path.as_bytes().get(prefix.len()), None | Some(b'/'))
+    }
 }
 
 impl AsRef<str> for PathPrefix {

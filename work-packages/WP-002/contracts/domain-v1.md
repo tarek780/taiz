@@ -46,6 +46,7 @@ Rules enforced by `Host::parse` and `DnsName::parse` (syntax only; no DNS lookup
   - Each label is `1..=63` bytes, starts and ends with ASCII alphanumeric, and contains only ASCII alphanumeric or `-`.
   - The rightmost label must not be all-numeric (prevents malformed IPv4 literals such as `999.0.0.1` or `127.0.0.1.` from parsing as DNS names).
   - Normalized to ASCII lowercase.
+  - ASCII LDH / A-labels only; internationalized domain names (IDNA / U-label Punycode conversion) are not automatically performed in `domain-v1`.
 
 ## Port
 
@@ -72,6 +73,12 @@ Rules enforced by `Host::parse` and `DnsName::parse` (syntax only; no DNS lookup
 - `PathPrefix::new(raw)` (and `PathPrefix::root()` for `"/"`):
   - Non-empty, starts with `'/'`, must not contain `"//"`, whitespace, ASCII control chars, `'\\'`, `'?'`, or `'#'`.
   - Preserved verbatim: case-sensitive (`/API` != `/api`), trailing-slash-sensitive (`/api/` != `/api`), and never silently percent-decoded or normalized.
+- `PathPrefix::matches_path(request_path)` (WP-007 `ADR-006` clarification):
+  - Rejects any `request_path` not starting with `'/'` (`false`).
+  - Root `"/"` matches every valid `'/'`-prefixed request path.
+  - Trailing-slash prefix (e.g. `"/api/"`) matches iff `request_path.starts_with("/api/")` (never `"/api"`).
+  - Non-trailing-slash prefix (e.g. `"/api"`) matches iff `request_path == "/api"` or the byte immediately following `"/api"` in `request_path` is `'/'` (matches `"/api"`, `"/api/"`, `"/api/v1"`, `"/api//v1"`, and never `"/apix"`).
+  - Verbatim byte comparison: no case folding, no percent-decoding, and no `"//"` or dot-segment collapsing on `request_path`.
 - `HttpMethod::new(raw)` (plus constants `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`):
   - Non-empty, `1..=32` bytes, valid RFC 9110 `tchar` bytes, case-sensitive (`GET` != `get`).
 - `Route::new(id, host: Option<Host>, path_prefix, methods, target_group)`:
