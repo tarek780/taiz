@@ -72,6 +72,6 @@ Toolchain & OS: `Pop!_OS 24.04 LTS` (`x86_64`), `rustc 1.100.0 (0ef1bc386 2026-1
 - Deferred work: Load balancing (WP-008), health/resilience filtering (WP-009), TLS/connection pools (WP-010), DNS discovery.
 
 ## Acceptance recommendation
-- [x] Ready for review (`Review Required` — all local gates pass)
+- [x] Ready for review
 - [ ] Blocked
-- [ ] Accepted by authorized reviewer
+- [x] Accepted by authorized reviewer (project owner approved proceeding to WP-008 on 2026-12-20).

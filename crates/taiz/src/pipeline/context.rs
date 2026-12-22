@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use taiz_domain::RuntimeGeneration;
+use taiz_domain::{BackendId, RuntimeGeneration};
 
 use crate::pipeline::dispatch::DispatchPlan;
 use crate::pipeline::error::PipelineErrorCode;
@@ -62,6 +62,8 @@ pub struct RequestContext {
     runtime_handle: RuntimeHandle,
     request: Option<RequestDescription>,
     plan: Option<DispatchPlan>,
+    attempted_backends: Vec<BackendId>,
+    attempt_status_reported: bool,
     request_body_bytes: u64,
     response_body_bytes: u64,
     upstream_status: Option<u16>,
@@ -78,6 +80,8 @@ impl RequestContext {
             runtime_handle,
             request: None,
             plan: None,
+            attempted_backends: Vec::new(),
+            attempt_status_reported: false,
             request_body_bytes: 0,
             response_body_bytes: 0,
             upstream_status: None,
@@ -110,9 +114,40 @@ impl RequestContext {
         self.request.as_ref()
     }
 
-    /// Stores the dispatch plan produced for this request.
+    /// Stores the dispatch plan produced for this request and records its backend ID if present.
     pub fn set_plan(&mut self, plan: DispatchPlan) {
+        if let Some(backend_id) = plan.backend_id()
+            && !self.attempted_backends.contains(backend_id)
+        {
+            self.attempted_backends.push(backend_id.clone());
+        }
         self.plan = Some(plan);
+        self.attempt_status_reported = false;
+    }
+
+    /// Replaces the active dispatch plan before a retry/failover attempt, clearing
+    /// prior transient attempt error state while preserving [`Self::attempted_backends`].
+    pub fn reset_for_retry(&mut self, next_plan: DispatchPlan) {
+        self.recorded_error = None;
+        self.upstream_status = None;
+        self.set_plan(next_plan);
+    }
+
+    /// Returns all upstream backend identifiers attempted so far for this request.
+    #[must_use]
+    pub fn attempted_backends(&self) -> &[BackendId] {
+        &self.attempted_backends
+    }
+
+    /// Marks that an upstream response status outcome was already reported for the current attempt.
+    pub fn mark_attempt_status_reported(&mut self) {
+        self.attempt_status_reported = true;
+    }
+
+    /// Returns `true` if response status was already reported for the current attempt.
+    #[must_use]
+    pub const fn attempt_status_reported(&self) -> bool {
+        self.attempt_status_reported
     }
 
     /// Returns the dispatch plan if already resolved.

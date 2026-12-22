@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use pingora::ErrorType;
 use pingora::http::{RequestHeader, ResponseHeader};
-use pingora::prelude::{HttpPeer, ProxyHttp, Session};
+use pingora::prelude::{HttpPeer, ProxyHttp, Session, sleep};
 use pingora::proxy::{FailToProxy, http_proxy_service};
 use pingora::server::configuration::ServerConf;
 use pingora::server::{
@@ -37,6 +37,7 @@ use crate::engine::{
 use crate::pipeline::{
     BodyStreamState, DispatchPlan, HeaderMetadata, PipelineError, PipelineErrorCode,
     PipelineObserver, RequestContext, RequestDescription, RequestDispatcher, RequestOutcome,
+    UpstreamAttemptFailure, UpstreamAttemptOutcome,
 };
 use crate::runtime::{RuntimeHandle, RuntimeStore};
 
@@ -110,6 +111,55 @@ impl PipelineProxy {
         ctx.record_error(code);
         let status = code.client_http_status().unwrap_or(500);
         PingoraError::explain(ErrorType::HTTPStatus(status), code.as_str())
+    }
+
+    fn handle_attempt_failure(
+        &self,
+        session: &Session,
+        ctx: &mut RequestContext,
+        failure: UpstreamAttemptFailure,
+    ) -> bool {
+        let response_committed = session.response_written().is_some();
+        let (Some(req), Some(prev_plan)) = (ctx.request().cloned(), ctx.plan().cloned()) else {
+            return false;
+        };
+
+        self.dispatcher.on_attempt_complete(
+            &req,
+            ctx.runtime_handle(),
+            &prev_plan,
+            UpstreamAttemptOutcome::Failed {
+                failure,
+                response_committed,
+            },
+        );
+
+        // Enforce WP-009 safety floor at the Pingora adapter boundary regardless of policy:
+        // never retry after downstream commit, downstream disconnect, or non-empty streaming bodies.
+        if response_committed
+            || failure == UpstreamAttemptFailure::DownstreamDisconnected
+            || req.body_state() != BodyStreamState::Empty
+        {
+            return false;
+        }
+
+        match self.dispatcher.plan_retry(
+            &req,
+            ctx.runtime_handle(),
+            &prev_plan,
+            failure,
+            response_committed,
+            ctx.attempted_backends(),
+        ) {
+            Ok(Some(next_plan)) => {
+                if validate_dispatch_plan(&next_plan).is_err() {
+                    return false;
+                }
+                ctx.reset_for_retry(next_plan);
+                true
+            }
+            Ok(None) | Err(_) => false,
+        }
     }
 }
 
@@ -192,16 +242,32 @@ impl ProxyHttp for PipelineProxy {
         'life1: 'async_trait,
         'life2: 'async_trait,
     {
+        let mut retry_delay = None;
         let peer_result = match ctx.plan() {
-            Some(plan) => endpoint_to_socket_addr(plan.endpoint())
-                .map(|addr| Box::new(HttpPeer::new(addr, false, String::new()))),
+            Some(plan) => {
+                retry_delay = plan.retry_delay();
+                endpoint_to_socket_addr(plan.endpoint()).map(|addr| {
+                    let mut peer = Box::new(HttpPeer::new(addr, false, String::new()));
+                    peer.options.connection_timeout = plan.connect_timeout();
+                    peer.options.read_timeout = plan.per_try_timeout();
+                    peer.options.write_timeout = plan.per_try_timeout();
+                    peer
+                })
+            }
             None => Err(PipelineError::NoDispatchPlan {
                 reason: Arc::from("missing dispatch plan in request context"),
             }),
         };
 
         let mapped = peer_result.map_err(|err| Self::reject_with_pipeline_error(ctx, &err));
-        Box::pin(async move { mapped })
+        Box::pin(async move {
+            if let Some(delay) = retry_delay
+                && !delay.is_zero()
+            {
+                sleep(delay).await;
+            }
+            mapped
+        })
     }
 
     fn upstream_request_filter<'life0, 'life1, 'life2, 'life3, 'async_trait>(
@@ -244,35 +310,55 @@ impl ProxyHttp for PipelineProxy {
         'life2: 'async_trait,
         'life3: 'async_trait,
     {
-        ctx.record_upstream_status(upstream_response.status.as_u16());
+        let status = upstream_response.status.as_u16();
+        ctx.record_upstream_status(status);
+        if let (Some(req), Some(plan)) = (ctx.request(), ctx.plan())
+            && !ctx.attempt_status_reported()
+        {
+            self.dispatcher.on_attempt_complete(
+                req,
+                ctx.runtime_handle(),
+                plan,
+                UpstreamAttemptOutcome::ResponseHeaders { status },
+            );
+            ctx.mark_attempt_status_reported();
+        }
         strip_response_hop_by_hop_headers(upstream_response);
         Box::pin(async { Ok(()) })
     }
 
     fn fail_to_connect(
         &self,
-        _session: &mut Session,
+        session: &mut Session,
         _peer: &HttpPeer,
         ctx: &mut Self::CTX,
         mut e: Box<PingoraError>,
     ) -> Box<PingoraError> {
-        ctx.record_error(PipelineErrorCode::UpstreamConnectFailed);
-        e.set_retry(false);
+        let code = if e.etype() == &ErrorType::ConnectTimedout {
+            ctx.record_error(PipelineErrorCode::UpstreamConnectFailed);
+            UpstreamAttemptFailure::Timeout
+        } else {
+            ctx.record_error(PipelineErrorCode::UpstreamConnectFailed);
+            UpstreamAttemptFailure::ConnectFailed
+        };
+        let should_retry = self.handle_attempt_failure(session, ctx, code);
+        e.set_retry(should_retry);
         e
     }
 
     fn error_while_proxy(
         &self,
         _peer: &HttpPeer,
-        _session: &mut Session,
+        session: &mut Session,
         mut e: Box<PingoraError>,
         ctx: &mut Self::CTX,
         _client_reused: bool,
     ) -> Box<PingoraError> {
         let code = classify_pingora_error(&e);
         ctx.record_error(code);
-        // WP-006 enforces no implicit retries; decide retry explicitly to satisfy Pingora's Error::retry().
-        e.set_retry(false);
+        let failure = classify_attempt_failure(&e, code);
+        let should_retry = self.handle_attempt_failure(session, ctx, failure);
+        e.set_retry(should_retry);
         e
     }
 
@@ -554,6 +640,22 @@ fn classify_pingora_error(err: &PingoraError) -> PipelineErrorCode {
             _ => PipelineErrorCode::UpstreamProtocolFailed,
         },
         ErrorSource::Internal | ErrorSource::Unset => PipelineErrorCode::InternalAdapterFailure,
+    }
+}
+
+fn classify_attempt_failure(err: &PingoraError, code: PipelineErrorCode) -> UpstreamAttemptFailure {
+    if code == PipelineErrorCode::DownstreamDisconnected {
+        return UpstreamAttemptFailure::DownstreamDisconnected;
+    }
+    match err.etype() {
+        ErrorType::ConnectTimedout | ErrorType::ReadTimedout | ErrorType::WriteTimedout => {
+            UpstreamAttemptFailure::Timeout
+        }
+        ErrorType::ConnectRefused
+        | ErrorType::ConnectNoRoute
+        | ErrorType::ConnectError
+        | ErrorType::ConnectProxyFailure => UpstreamAttemptFailure::ConnectFailed,
+        _ => UpstreamAttemptFailure::ProtocolFailed,
     }
 }
 
@@ -981,14 +1083,14 @@ impl ProxyEngine for PingoraEngine {
             }
         };
 
-        // `max_retries: 1` executes a single upstream attempt (0 implicit retries),
-        // keeping retry policy deferred to WP-009.
+        // Hard safety ceiling for Pingora's retry loop; unless `RequestDispatcher::plan_retry`
+        // explicitly authorizes a safe pre-commit failover, `set_retry(false)` stops on attempt 1.
         let server_conf = ServerConf {
             daemon: false,
             threads: self.config.worker_threads().get(),
             grace_period_seconds: Some(0),
             graceful_shutdown_timeout_seconds: Some(1),
-            max_retries: 1,
+            max_retries: 16,
             ..ServerConf::default()
         };
 

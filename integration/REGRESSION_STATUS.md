@@ -1,11 +1,25 @@
 # Regression status
 
-Last updated: 2026-12-18
+Last updated: 2026-12-20
+
+## WP-008 — Load Balancing Engine integration
+
+- **Revision**: Working tree on top of `8602390` (`main`, crate version `0.1.2`)
+- **Packages included**: `WP-001`..`WP-007`, `WP-008` (`taiz::lb`, `ADR-007`)
+- **Commands executed**:
+  - `cargo fmt --all -- --check` — exit `0`
+  - `cargo clippy --workspace --all-targets --all-features -- -D warnings` — exit `0`
+  - `cargo test --workspace --all-features --offline` — exit `0` (`4` `taiz` unit tests + `4` `engine_abstraction` tests + `6` `http_pipeline` tests + `5` `joint_integration` tests + `7` `load_balancing` tests + `6` `pingora_adapter` tests + `6` `routing_upstream` tests + `6` `runtime_lifecycle` tests + `2` `smoke` tests + `7` `taiz-domain` contract tests + `1` `compile_fail` doctest = `54` passed, `0` failed, `0` ignored)
+  - `cargo test -p taiz --test load_balancing --offline` — exit `0` (`7` passed, `0` failed, `0` ignored)
+  - `cargo check --workspace --all-targets --all-features --offline` — exit `0`
+  - `cargo doc --workspace --all-features --no-deps --offline` — exit `0`
+- **Known failures and owners**: None
+- **Environment**: Pop!_OS 24.04 LTS (`x86_64`), `rustc 1.100.0 (0ef1bc386 2026-11-09)`, `cargo 1.100.0 (3acc79c0c 2026-11-05)`
 
 ## WP-007 — Routing & Upstream Registry integration
 
 - **Revision**: Working tree on top of `5675562` (`main`, crate version `0.1.1`)
-- **Packages included**: `WP-001`..`WP-006`, `WP-007` (`taiz::routing`, `PathPrefix::matches_path` via `ADR-006`)
+- **Packages included**: `WP-001`..`WP-006`, `WP-007` (`taiz::routing`, `PathPrefix::matches_path` via `ADR-006`). Accepted 2026-12-20 (`47` tests passing).
 - **Commands executed**:
   - `cargo fmt --all -- --check` — exit `0`
   - `cargo clippy --workspace --all-targets --all-features -- -D warnings` — exit `0`

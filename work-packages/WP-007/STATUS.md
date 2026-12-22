@@ -1,7 +1,7 @@
 # WP-007 Status
 
-**Status: Review Required** (implemented and verified locally on 2026-12-18)  
-**Acceptance:** Not Accepted (awaiting project-owner review)
+**Status: Accepted** (implemented, verified locally on 2026-12-18, and accepted by project owner on 2026-12-20 before WP-008)  
+**Acceptance:** Accepted
 
 ## Prerequisite checklist
 - [x] WP-001 accepted in repository.

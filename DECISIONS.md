@@ -43,6 +43,18 @@
 
 ## ADR-006 — Path-prefix segment boundaries, authority normalization, candidate ordering, and WP-007/WP-008 seams
 
-- Status: Proposed (2026-12-18; see `decisions/proposals/ADR-006-proposal-routing-semantics-and-seams.md`)
+- Status: Accepted (2026-12-20; see `decisions/proposals/ADR-006-proposal-routing-semantics-and-seams.md`)
 - Decision: Clarify `domain-v1` `PathPrefix::matches_path` as verbatim, case-sensitive, segment-boundary matching (`/` matches `/...`, `/api/` matches `/api/...`, `/api` matches `/api` or `/api/...` and never `/apix`); normalize HTTP authority host/port into `taiz_domain::Host`; order `UpstreamCandidates` canonically by `BackendId`; expose `taiz::routing` (`RoutingInput`, `RouteMatcher`, `UpstreamRegistry`, proposed `BackendSelector`, `RoutedDispatcher`).
 - Boundary: Zero Pingora/Hyper/Tokio types in `taiz::routing`; no DNS lookup, load-balancing selection, health checks, or speculative trie dependency in WP-007.
+
+## ADR-007 — Load-balancing contracts, deterministic algorithms, state ownership, and std entropy source
+
+- Status: Accepted (2026-12-20; see `decisions/proposals/ADR-007-proposal-load-balancing-contracts-and-rng.md`)
+- Decision: Expose `taiz::lb` (`AlgorithmId`, `AlgorithmConfig`, `LoadBalancingAlgorithm`, `AlgorithmRegistry`, `LoadBalancer`, `EligibilityFilter`, `RandomSource`) with Round Robin, Smooth Weighted Round Robin, and unbiased Random (`SystemRandomSource` seeded once from `/dev/urandom` in `std` + atomic SplitMix64); defer Consistent Hash, Least Connections, and latency-aware algorithms.
+- Boundary: Zero new crate dependencies; per-group and per-generation isolated algorithm state; implements `taiz::routing::BackendSelector` without modifying WP-006/WP-007 internals or exposing Pingora/Tokio/lock/RNG-crate errors.
+
+## ADR-008 — Health & Resilience state machines, epoch/generation safety, and additive WP-006/WP-010/WP-012 seams
+
+- Status: Proposed (2026-12-20; see `decisions/proposals/ADR-008-proposal-health-resilience-and-pipeline-hooks.md`)
+- Decision: Expose `taiz::resilience` with separated Health and Circuit Breaker state machines, explicit passive failure classification, bounded active probe scheduler over WP-010 `ProbeTransport`, retry/failover engine with retry budgets/deadlines, WP-012 telemetry sink, and additive backwards-compatible retry/timeout hooks on `taiz::pipeline::RequestDispatcher` + `DispatchPlan`.
+- Boundary: Zero new Cargo dependencies; zero Pingora/Tokio/Hyper types in `taiz::resilience`; no duplicate DNS/TLS/socket stack; unsafe/non-replayable/post-commit retries strictly forbidden.

@@ -6,7 +6,9 @@
 
 pub use taiz_domain as domain;
 pub mod engine;
+pub mod lb;
 pub mod pipeline;
+pub mod resilience;
 pub mod routing;
 pub mod runtime;
 

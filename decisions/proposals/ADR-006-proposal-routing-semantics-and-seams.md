@@ -1,6 +1,6 @@
 # ADR-006 Proposal — Path-prefix matching, authority normalization, candidate ordering, and WP-007/WP-008 seams
 
-- **Status:** Proposed for review (2026-12-18)
+- **Status:** Accepted (approved by project owner on 2026-12-20)
 - **Work package:** WP-007 — Routing & Upstream Registry (clarifying WP-002 `domain-v1` and WP-006 -> WP-007 -> WP-008 interfaces)
 
 ## Context & exact ambiguities found

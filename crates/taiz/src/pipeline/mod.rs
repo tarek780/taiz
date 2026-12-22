@@ -13,6 +13,8 @@ pub mod error;
 pub mod request;
 
 pub use context::{PipelineObserver, RequestContext, RequestOutcome};
-pub use dispatch::{DispatchPlan, RequestDispatcher};
+pub use dispatch::{
+    DispatchPlan, RequestDispatcher, UpstreamAttemptFailure, UpstreamAttemptOutcome,
+};
 pub use error::{PipelineError, PipelineErrorCode};
 pub use request::{BodyStreamState, HeaderMetadata, RequestDescription};
