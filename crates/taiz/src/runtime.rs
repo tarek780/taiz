@@ -9,6 +9,10 @@ use std::sync::{Arc, Mutex};
 
 use arc_swap::ArcSwap;
 use taiz_domain::{DomainSnapshot, RuntimeGeneration};
+use taiz_observability::{
+    ErrorCategory, ErrorKindClass, MetricsRecorder, NoopMetricsRecorder, ReloadOutcomeLabel,
+    TaizErrorMetadata,
+};
 
 /// Stable programmatic error codes for runtime snapshot publication failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -88,6 +92,38 @@ impl fmt::Display for RuntimePublishError {
 
 impl std::error::Error for RuntimePublishError {}
 
+impl TaizErrorMetadata for RuntimePublishError {
+    fn code_str(&self) -> &'static str {
+        self.code().as_str()
+    }
+
+    fn subsystem(&self) -> &'static str {
+        "runtime"
+    }
+
+    fn operation(&self) -> &'static str {
+        "publish_snapshot"
+    }
+
+    fn category(&self) -> ErrorCategory {
+        match self {
+            Self::WriterLockPoisoned => ErrorCategory::Internal,
+            Self::GenerationNotNewer { .. } | Self::GenerationExhausted { .. } => {
+                ErrorCategory::Lifecycle
+            }
+        }
+    }
+
+    fn error_class(&self) -> ErrorKindClass {
+        match self {
+            Self::WriterLockPoisoned => ErrorKindClass::ProgrammingDefect,
+            Self::GenerationNotNewer { .. } | Self::GenerationExhausted { .. } => {
+                ErrorKindClass::ExpectedOperational
+            }
+        }
+    }
+}
+
 /// Owned, cheaply cloneable, immutable lease to one published [`DomainSnapshot`] generation.
 ///
 /// Retaining a `RuntimeHandle` preserves access to its generation even after newer
@@ -109,10 +145,18 @@ impl RuntimeHandle {
     }
 }
 
-#[derive(Debug)]
 struct RuntimeInner {
     active: ArcSwap<DomainSnapshot>,
     writer_lock: Mutex<()>,
+    metrics: Arc<dyn MetricsRecorder>,
+}
+
+impl fmt::Debug for RuntimeInner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RuntimeInner")
+            .field("active_generation", &self.active.load().generation())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Shared runtime publication store holding the currently active [`DomainSnapshot`].
@@ -128,10 +172,17 @@ impl RuntimeStore {
     /// Initializes a `RuntimeStore` from a validated initial [`DomainSnapshot`].
     #[must_use]
     pub fn new(initial: DomainSnapshot) -> Self {
+        Self::with_metrics(initial, Arc::new(NoopMetricsRecorder))
+    }
+
+    /// Initializes a `RuntimeStore` wired to a bounded [`MetricsRecorder`].
+    #[must_use]
+    pub fn with_metrics(initial: DomainSnapshot, metrics: Arc<dyn MetricsRecorder>) -> Self {
         Self {
             inner: Arc::new(RuntimeInner {
                 active: ArcSwap::from_pointee(initial),
                 writer_lock: Mutex::new(()),
+                metrics,
             }),
         }
     }
@@ -155,19 +206,53 @@ impl RuntimeStore {
     /// Competing writers are serialized. On any error, the currently active snapshot
     /// (last known good) remains untouched.
     pub fn publish(&self, candidate: DomainSnapshot) -> Result<RuntimeHandle, RuntimePublishError> {
-        let _writer_guard = self
-            .inner
-            .writer_lock
-            .lock()
-            .map_err(|_| RuntimePublishError::WriterLockPoisoned)?;
+        let candidate_gen = candidate.generation();
+        let span = tracing::info_span!(
+            "runtime.publish",
+            candidate_generation = candidate_gen.value()
+        );
+        let _entered = span.enter();
+
+        let _writer_guard = self.inner.writer_lock.lock().map_err(|_| {
+            self.inner
+                .metrics
+                .record_runtime_reload(ReloadOutcomeLabel::FailedPreservedLkg);
+            tracing::error!(
+                subsystem = "runtime",
+                operation = "publish_snapshot",
+                error_code = RuntimePublishErrorCode::WriterLockPoisoned.as_str(),
+                "runtime writer lock poisoned; preserving last known good snapshot"
+            );
+            RuntimePublishError::WriterLockPoisoned
+        })?;
 
         let active = self.inner.active.load().generation();
         if active.next().is_none() {
+            self.inner
+                .metrics
+                .record_runtime_reload(ReloadOutcomeLabel::RejectedExhausted);
+            tracing::warn!(
+                subsystem = "runtime",
+                operation = "publish_snapshot",
+                active_generation = active.value(),
+                error_code = RuntimePublishErrorCode::GenerationExhausted.as_str(),
+                "runtime generation exhausted; preserving last known good snapshot"
+            );
             return Err(RuntimePublishError::GenerationExhausted { active });
         }
 
-        let candidate_gen = candidate.generation();
         if candidate_gen <= active {
+            self.inner
+                .metrics
+                .record_runtime_reload(ReloadOutcomeLabel::RejectedNotNewer);
+            tracing::warn!(
+                subsystem = "runtime",
+                operation = "publish_snapshot",
+                active_generation = active.value(),
+                candidate_generation = candidate_gen.value(),
+                error_code = RuntimePublishErrorCode::GenerationNotNewer.as_str(),
+                "rejected non-monotonic runtime snapshot; preserving last known good snapshot"
+            );
             return Err(RuntimePublishError::GenerationNotNewer {
                 active,
                 candidate: candidate_gen,
@@ -177,6 +262,16 @@ impl RuntimeStore {
         let next_arc = Arc::new(candidate);
         let handle = RuntimeHandle(Arc::clone(&next_arc));
         self.inner.active.store(next_arc);
+        self.inner
+            .metrics
+            .record_runtime_reload(ReloadOutcomeLabel::Published);
+        tracing::info!(
+            subsystem = "runtime",
+            operation = "publish_snapshot",
+            previous_generation = active.value(),
+            active_generation = candidate_gen.value(),
+            "published runtime snapshot generation"
+        );
         Ok(handle)
     }
 }

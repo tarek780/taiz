@@ -1,0 +1,25 @@
+[package]
+name = "taiz-observability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Error taxonomy, correlation context, tracing, bounded metrics, and OTel boundary contracts for taiz"
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[features]
+default = []
+subscriber = ["dep:tracing-subscriber"]
+
+[dependencies]
+taiz-domain = { version = "0.1.3", path = "../taiz-domain" }
+thiserror = "=2.0.24"
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", optional = true, default-features = false, features = ["fmt", "registry", "env-filter", "std"] }
+
+[dev-dependencies]
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "registry", "std"] }
+
+[lints]
+workspace = true

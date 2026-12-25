@@ -57,9 +57,59 @@ evidence is recorded.
 | Replacement | `Pingora` types (`Server`, `ProxyHttp`, `Session`, `HttpPeer`, `ShutdownSignalWatch`, `ServiceWithDependents`) are strictly private to `crates/taiz/src/engine/pingora/mod.rs`. Swapping engines requires only a new `ProxyEngine` implementation. |
 | Decision | **Wrap** (approved for WP-005 on 2026-12-18 with `features = ["proxy"]` and no TLS provider) |
 
+### 4. `thiserror`
+
+| Field | Required information |
+|---|---|
+| Name | `thiserror` |
+| Upstream | `https://github.com/dtolnay/thiserror` |
+| Version | `=2.0.24` |
+| License | `MIT OR Apache-2.0` (verified in local registry manifest) |
+| Transitives | `thiserror-impl 2.0.24` (`MIT OR Apache-2.0` proc-macro; `std`-only runtime) |
+| Purpose | Declarative `#[derive(Error)]` with structured `#[source]` / `#[from]` error chains across `taiz-observability`, `taiz-lb`, `taiz-resilience`, and `taiz` without losing typed causes. |
+| Scope | Library crates (`taiz-observability`, `taiz-lb`, `taiz-resilience`, `taiz`). `taiz-domain` remains `std`-only. |
+| Performance | Compile-time macro expansion only; zero runtime overhead. |
+| Maintenance | Standard Rust error-derive crate maintained by `dtolnay` (MSRV `1.77`). |
+| Security | Proc-macro only; zero runtime network/I/O attack surface. |
+| Replacement | Mechanical manual `Display` + `Error::source` impls if ever removed. |
+| Decision | **Adopt** (WP-009-O, `ADR-009`, 2026-12-25) |
+
+### 5. `tracing` & `tracing-subscriber`
+
+| Field | Required information |
+|---|---|
+| Name | `tracing` + `tracing-subscriber` (`features = ["fmt", "registry", "env-filter", "std"]`, optional/composition-root only) |
+| Upstream | `https://github.com/tokio-rs/tracing` |
+| Version | `tracing = "=0.1.45"` (already in `Cargo.lock`, checksum `9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77`), `tracing-subscriber = "=0.3.24"` |
+| License | `MIT` (transitives `tracing-core 0.1.37`, `tracing-attributes`, `tracing-log 0.2.0`, `sharded-slab 0.1.7`, `matchers 0.2.0`, `thread_local 1.1.10`, `nu-ansi-term 0.50.3` — all permissive OSI `MIT` / `Apache-2.0` / `MIT OR Apache-2.0`) |
+| Purpose | Structured spans, parent-child correlation, and non-blocking event emission in library crates (`tracing` only) plus subscriber initialization solely in `taiz` composition roots and test suites (`tracing-subscriber`). |
+| Scope | `tracing` used across `taiz-observability`, `taiz-lb`, `taiz-resilience`, `taiz`; `tracing-subscriber` restricted behind `taiz-observability`'s optional `"subscriber"` feature and `taiz` binary/tests. |
+| Performance | Fast zero-allocation span/event filtering when disabled or sampled. |
+| Maintenance | Standard Rust instrumentation facade (`tokio-rs/tracing`). |
+| Security | No network collectors; bounded contextual fields avoid high-cardinality/PII leakage. |
+| Replacement | Wrapped via `taiz-observability` spans, `CorrelationContext`, and `MetricsRecorder`. |
+| Decision | **Adopt** (WP-009-O, `ADR-009`, 2026-12-25) |
+
+### 6. `anyhow`
+
+| Field | Required information |
+|---|---|
+| Name | `anyhow` |
+| Upstream | `https://github.com/dtolnay/anyhow` |
+| Version | `=1.0.105` |
+| License | `MIT OR Apache-2.0` (verified in local registry manifest) |
+| Transitives | None (`std` only) |
+| Purpose | Ergonomic error context and termination formatting strictly at application/binary composition roots (`crates/taiz/src/main.rs`). |
+| Scope | Application composition root (`crates/taiz/src/main.rs`) ONLY; forbidden as a replacement for typed library/domain error contracts. |
+| Performance | Control-plane startup/shutdown path only. |
+| Maintenance | Standard Rust application-error crate maintained by `dtolnay`. |
+| Security | Zero network or I/O surface; no secret injection. |
+| Replacement | `Box<dyn std::error::Error + Send + Sync>` at `main()`. |
+| Decision | **Adopt (composition root only)** (WP-009-O, `ADR-009`, 2026-12-25) |
+
 ## Deferred dependencies
 
-- TLS providers (`rustls`, `openssl`, `boringssl`, `s2n`), configuration parsers, telemetry exporters, and other runtime dependencies remain deferred until their designated work packages and explicit review.
+- TLS providers (`rustls`, `openssl`, `boringssl`, `s2n`), configuration parsers, and OpenTelemetry SDK/OTLP exporters (`opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry` — pending lock-step version alignment in WP-012) remain deferred until their designated work packages and explicit review.
 
 ## Required record for every dependency
 

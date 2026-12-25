@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::engine::capability::{Capability, CapabilityCondition};
 use crate::engine::descriptor::EngineId;
 use crate::engine::lifecycle::{EngineAction, EngineState};
+use taiz_observability::{ErrorCategory, ErrorKindClass, TaizErrorMetadata};
 
 /// Reason an engine descriptor or identifier was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -286,3 +287,41 @@ impl fmt::Display for EngineError {
 }
 
 impl std::error::Error for EngineError {}
+
+impl TaizErrorMetadata for EngineError {
+    fn code_str(&self) -> &'static str {
+        self.code().as_str()
+    }
+
+    fn subsystem(&self) -> &'static str {
+        "engine"
+    }
+
+    fn operation(&self) -> &'static str {
+        match self {
+            Self::InvalidDescriptor { .. } => "validate_descriptor",
+            Self::IncompatibleCapabilities { .. } => "negotiate_capabilities",
+            Self::InvalidLifecycleTransition { .. } => "transition_lifecycle",
+            Self::PreparationFailed { .. } => "prepare",
+            Self::StartFailed { .. } => "start",
+            Self::ShutdownFailed { .. } => "shutdown",
+            Self::EngineReported { .. } => "runtime_report",
+        }
+    }
+
+    fn category(&self) -> ErrorCategory {
+        match self {
+            Self::InvalidDescriptor { .. } => ErrorCategory::Validation,
+            Self::IncompatibleCapabilities { .. } => ErrorCategory::Configuration,
+            Self::InvalidLifecycleTransition { .. }
+            | Self::PreparationFailed { .. }
+            | Self::StartFailed { .. }
+            | Self::ShutdownFailed { .. } => ErrorCategory::Lifecycle,
+            Self::EngineReported { .. } => ErrorCategory::Transport,
+        }
+    }
+
+    fn error_class(&self) -> ErrorKindClass {
+        ErrorKindClass::ExpectedOperational
+    }
+}

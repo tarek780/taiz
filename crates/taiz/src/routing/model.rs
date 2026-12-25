@@ -4,10 +4,7 @@ use std::net::Ipv6Addr;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use taiz_domain::{
-    Backend, BackendId, Host, HttpMethod, Port, RouteId, RuntimeGeneration, UpstreamEndpoint,
-    UpstreamGroupId,
-};
+use taiz_domain::{Host, HttpMethod, Port, RouteId, RuntimeGeneration, UpstreamGroupId};
 
 use crate::pipeline::RequestDescription;
 use crate::routing::error::RoutingError;
@@ -181,109 +178,7 @@ impl RouteMatchOutcome {
     }
 }
 
-/// Single eligibility-independent backend candidate exposed by WP-007 to WP-008.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct BackendCandidate {
-    id: BackendId,
-    endpoint: UpstreamEndpoint,
-}
-
-impl BackendCandidate {
-    /// Constructs a candidate from its validated domain [`Backend`].
-    #[must_use]
-    pub fn from_domain(backend: &Backend) -> Self {
-        Self {
-            id: backend.id().clone(),
-            endpoint: backend.endpoint().clone(),
-        }
-    }
-
-    /// Constructs a candidate from validated components.
-    #[must_use]
-    pub const fn new(id: BackendId, endpoint: UpstreamEndpoint) -> Self {
-        Self { id, endpoint }
-    }
-
-    /// Returns the backend identifier.
-    #[must_use]
-    pub const fn id(&self) -> &BackendId {
-        &self.id
-    }
-
-    /// Returns the configured upstream endpoint.
-    #[must_use]
-    pub const fn endpoint(&self) -> &UpstreamEndpoint {
-        &self.endpoint
-    }
-}
-
-/// Immutable, canonically ordered collection of configured backends for one [`UpstreamGroupId`].
-///
-/// Candidates are sorted by canonical ascending [`BackendId`] order (`ADR-006`) and preserve
-/// distinct [`BackendId`] entries even when they share the same [`UpstreamEndpoint`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpstreamCandidates {
-    group_id: UpstreamGroupId,
-    generation: RuntimeGeneration,
-    candidates: Arc<[BackendCandidate]>,
-}
-
-impl UpstreamCandidates {
-    pub(crate) fn new(
-        group_id: UpstreamGroupId,
-        generation: RuntimeGeneration,
-        candidates: Vec<BackendCandidate>,
-    ) -> Result<Self, RoutingError> {
-        if candidates.is_empty() {
-            return Err(RoutingError::InvalidUpstreamGroup {
-                group_id,
-                reason: Arc::from("upstream group contains zero backends"),
-                generation,
-            });
-        }
-        Ok(Self {
-            group_id,
-            generation,
-            candidates: Arc::from(candidates.into_boxed_slice()),
-        })
-    }
-
-    /// Returns the resolved upstream group identifier.
-    #[must_use]
-    pub const fn group_id(&self) -> &UpstreamGroupId {
-        &self.group_id
-    }
-
-    /// Returns the runtime generation of the snapshot that resolved these candidates.
-    #[must_use]
-    pub const fn generation(&self) -> RuntimeGeneration {
-        self.generation
-    }
-
-    /// Returns the immutable candidate slice in canonical [`BackendId`] order.
-    #[must_use]
-    pub fn as_slice(&self) -> &[BackendCandidate] {
-        &self.candidates
-    }
-
-    /// Returns the immutable candidate slice in canonical [`BackendId`] order.
-    #[must_use]
-    pub fn candidates(&self) -> &[BackendCandidate] {
-        self.as_slice()
-    }
-
-    /// Returns the number of configured candidates in this group.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.candidates.len()
-    }
-
-    /// Always returns `false` because valid upstream groups contain at least one candidate.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.candidates.is_empty()
-    }
-}
+pub use taiz_domain::{BackendCandidate, UpstreamCandidates};
 
 /// Combined route decision and upstream candidate set resolved from a single snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]

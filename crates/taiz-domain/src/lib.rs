@@ -20,4 +20,4 @@ pub use id::{BackendId, ListenerId, RouteId, UpstreamGroupId};
 pub use network::{DnsName, Host, Port, Scheme, UpstreamEndpoint};
 pub use route::{HttpMethod, PathPrefix, Route};
 pub use snapshot::DomainSnapshot;
-pub use upstream::{Backend, UpstreamGroup};
+pub use upstream::{Backend, BackendCandidate, UpstreamCandidates, UpstreamGroup};

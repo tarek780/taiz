@@ -22,7 +22,7 @@ impl PingoraConfig {
     pub fn loopback(port: u16) -> Self {
         Self {
             listen_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port),
-            worker_threads: NonZeroUsize::new(1).expect("1 is non-zero"),
+            worker_threads: NonZeroUsize::MIN,
             startup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
             allow_non_loopback_listener: false,
@@ -34,7 +34,7 @@ impl PingoraConfig {
     pub fn new(listen_addr: SocketAddr) -> Self {
         Self {
             listen_addr,
-            worker_threads: NonZeroUsize::new(1).expect("1 is non-zero"),
+            worker_threads: NonZeroUsize::MIN,
             startup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
             allow_non_loopback_listener: true,

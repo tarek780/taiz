@@ -86,10 +86,33 @@ impl SnapshotRouter {
     /// Matches a route and resolves its upstream candidates against the single
     /// snapshot pinned inside `input.runtime()`.
     pub fn resolve(&self, input: &RoutingInput) -> Result<Option<ResolvedRoute>, RoutingError> {
+        let span = tracing::debug_span!(
+            "routing.resolve",
+            generation = input.runtime().generation().value(),
+            method = %input.method()
+        );
+        let _entered = span.enter();
         match self.match_route(input)? {
-            RouteMatchOutcome::NoRoute { .. } => Ok(None),
+            RouteMatchOutcome::NoRoute { .. } => {
+                tracing::debug!(
+                    subsystem = "routing",
+                    operation = "resolve",
+                    matched = false,
+                    "no route matched incoming request"
+                );
+                Ok(None)
+            }
             RouteMatchOutcome::Matched(decision) => {
                 let candidates = self.resolve_for_decision(&decision, input.runtime())?;
+                tracing::debug!(
+                    subsystem = "routing",
+                    operation = "resolve",
+                    matched = true,
+                    route_id = %decision.route_id(),
+                    group_id = %decision.upstream_group_id(),
+                    candidate_count = candidates.len(),
+                    "route matched and resolved upstream candidates"
+                );
                 Ok(Some(ResolvedRoute::new(decision, candidates)))
             }
         }
@@ -181,7 +204,41 @@ impl UpstreamRegistry for SnapshotRouter {
         // across distinct `BackendId`s (`ADR-006`).
         candidates.sort_by(|a, b| a.id().cmp(b.id()));
 
-        UpstreamCandidates::new(group.id().clone(), generation, candidates)
+        UpstreamCandidates::new(group.id().clone(), generation, candidates).map_err(|err| {
+            RoutingError::InvalidUpstreamGroup {
+                group_id: group_id.clone(),
+                reason: Arc::from(err.to_string()),
+                generation,
+            }
+        })
+    }
+}
+
+/// Bridges `taiz_lb::LoadBalancer` into [`BackendSelector`] at the `taiz` composition layer
+/// so `taiz-lb` remains completely independent of `taiz::routing`.
+impl BackendSelector for taiz_lb::LoadBalancer {
+    fn select(
+        &self,
+        decision: &RouteDecision,
+        candidates: &UpstreamCandidates,
+    ) -> Result<BackendCandidate, RoutingError> {
+        if decision.generation() != candidates.generation() {
+            return Err(RoutingError::GenerationMismatch {
+                request_generation: decision.generation(),
+                snapshot_generation: candidates.generation(),
+            });
+        }
+        if decision.upstream_group_id() != candidates.group_id() {
+            return Err(RoutingError::InternalRegistryInconsistency {
+                reason: Arc::from("route decision upstream group does not match candidates"),
+            });
+        }
+        let outcome = self
+            .select(&taiz_lb::SelectionInput::new(candidates))
+            .map_err(|err| RoutingError::InternalRegistryInconsistency {
+                reason: Arc::from(err.to_string()),
+            })?;
+        Ok(outcome.into_candidate())
     }
 }
 

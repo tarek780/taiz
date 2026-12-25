@@ -1,0 +1,19 @@
+[package]
+name = "taiz-resilience"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Engine-neutral health, circuit-breaking, bulkhead, load-shedding, outlier-detection, retry, fallback, and resilience policy engine"
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+arc-swap = "=1.9.5"
+taiz-domain = { version = "0.1.3", path = "../taiz-domain" }
+taiz-observability = { version = "0.1.3", path = "../taiz-observability" }
+thiserror = "=2.0.24"
+tracing = "=0.1.45"
+
+[lints]
+workspace = true

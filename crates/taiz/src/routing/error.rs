@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use taiz_domain::{RouteId, RuntimeGeneration, UpstreamGroupId};
+use taiz_observability::{ErrorCategory, ErrorKindClass, SharedErrorSource, TaizErrorMetadata};
 
 use crate::pipeline::PipelineError;
 
@@ -112,14 +113,18 @@ impl RoutingError {
         }
     }
 
-    /// Maps this routing error to the WP-006 pipeline error taxonomy.
+    /// Maps this routing error to the WP-006 pipeline error taxonomy while preserving source chain.
     #[must_use]
     pub fn into_pipeline_error(self) -> PipelineError {
         match self {
             Self::InvalidInput { reason } => PipelineError::MalformedRequest { reason },
-            other => PipelineError::InternalAdapterFailure {
-                reason: Arc::from(other.to_string()),
-            },
+            other => {
+                let reason = Arc::from(other.code().as_str());
+                PipelineError::InternalAdapterFailureWithSource {
+                    reason,
+                    source: SharedErrorSource::new(other),
+                }
+            }
         }
     }
 }
@@ -175,6 +180,50 @@ impl fmt::Display for RoutingError {
 }
 
 impl std::error::Error for RoutingError {}
+
+impl TaizErrorMetadata for RoutingError {
+    fn code_str(&self) -> &'static str {
+        self.code().as_str()
+    }
+
+    fn subsystem(&self) -> &'static str {
+        "routing"
+    }
+
+    fn operation(&self) -> &'static str {
+        match self {
+            Self::InvalidInput { .. } => "normalize_input",
+            Self::GenerationMismatch { .. } => "verify_generation",
+            Self::AmbiguousSnapshot { .. } => "match_route",
+            Self::MissingUpstreamGroup { .. } | Self::InvalidUpstreamGroup { .. } => {
+                "resolve_upstream_group"
+            }
+            Self::InternalRegistryInconsistency { .. } => "select_backend",
+        }
+    }
+
+    fn category(&self) -> ErrorCategory {
+        match self {
+            Self::InvalidInput { .. } => ErrorCategory::Validation,
+            Self::InternalRegistryInconsistency { .. } => ErrorCategory::Internal,
+            Self::GenerationMismatch { .. }
+            | Self::AmbiguousSnapshot { .. }
+            | Self::MissingUpstreamGroup { .. }
+            | Self::InvalidUpstreamGroup { .. } => ErrorCategory::Routing,
+        }
+    }
+
+    fn error_class(&self) -> ErrorKindClass {
+        match self {
+            Self::InvalidInput { .. } => ErrorKindClass::ClientCaused,
+            Self::InternalRegistryInconsistency { .. } => ErrorKindClass::ProgrammingDefect,
+            Self::GenerationMismatch { .. }
+            | Self::AmbiguousSnapshot { .. }
+            | Self::MissingUpstreamGroup { .. }
+            | Self::InvalidUpstreamGroup { .. } => ErrorKindClass::ExpectedOperational,
+        }
+    }
+}
 
 impl From<RoutingError> for PipelineError {
     fn from(value: RoutingError) -> Self {

@@ -1,13 +1,17 @@
-//! Minimal workspace foundation crate for the `taiz` proxy runtime.
+//! Product-owned composition root and proxy runtime foundation for `taiz`.
 //!
-//! Exports domain models (`domain`) and runtime snapshot lifecycle (`runtime`).
-//! Engine abstractions, Pingora integration, and proxy behavior remain deferred
-//! to subsequent work packages.
+//! Exports domain contracts (`domain`), bounded observability foundation (`observability`),
+//! engine-neutral load balancing (`lb`), engine-neutral resilience (`resilience`),
+//! routing (`routing`), runtime snapshot lifecycle (`runtime`), HTTP pipeline (`pipeline`),
+//! and engine adapters (`engine`).
 
 pub use taiz_domain as domain;
+pub use taiz_lb as lb;
+pub use taiz_observability as observability;
+
 pub mod engine;
-pub mod lb;
 pub mod pipeline;
+#[path = "resilience_bridge.rs"]
 pub mod resilience;
 pub mod routing;
 pub mod runtime;

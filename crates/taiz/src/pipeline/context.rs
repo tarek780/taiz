@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use taiz_domain::{BackendId, RuntimeGeneration};
+use taiz_observability::CorrelationContext;
 
 use crate::pipeline::dispatch::DispatchPlan;
 use crate::pipeline::error::PipelineErrorCode;
@@ -60,6 +61,7 @@ pub trait PipelineObserver: Send + Sync {
 /// Holds exactly one immutable [`RuntimeHandle`] for the full request lifetime.
 pub struct RequestContext {
     runtime_handle: RuntimeHandle,
+    correlation: CorrelationContext,
     request: Option<RequestDescription>,
     plan: Option<DispatchPlan>,
     attempted_backends: Vec<BackendId>,
@@ -76,8 +78,10 @@ impl RequestContext {
     /// Creates an isolated per-request context bound to `runtime_handle`.
     #[must_use]
     pub fn new(runtime_handle: RuntimeHandle, observer: Option<Arc<dyn PipelineObserver>>) -> Self {
+        let correlation = CorrelationContext::for_request(runtime_handle.generation());
         Self {
             runtime_handle,
+            correlation,
             request: None,
             plan: None,
             attempted_backends: Vec::new(),
@@ -89,6 +93,17 @@ impl RequestContext {
             terminal_outcome: None,
             observer,
         }
+    }
+
+    /// Returns the correlation context (`RequestId`, `TraceId`, `SpanId`, `RuntimeGeneration`).
+    #[must_use]
+    pub const fn correlation(&self) -> &CorrelationContext {
+        &self.correlation
+    }
+
+    /// Replaces the correlation context (for example after attaching matched route/backend IDs).
+    pub fn set_correlation(&mut self, correlation: CorrelationContext) {
+        self.correlation = correlation;
     }
 
     /// Returns the immutable runtime handle captured at request admission.

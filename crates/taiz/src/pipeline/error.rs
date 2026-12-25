@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use taiz_observability::{ErrorCategory, ErrorKindClass, SharedErrorSource, TaizErrorMetadata};
+
 /// Stable machine-readable error codes for HTTP pipeline failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PipelineErrorCode {
@@ -105,6 +107,13 @@ pub enum PipelineError {
         /// Bounded diagnostic reason.
         reason: Arc<str>,
     },
+    /// Internal adapter error preserving a typed causal source chain (`WP-009-O`).
+    InternalAdapterFailureWithSource {
+        /// Bounded diagnostic reason.
+        reason: Arc<str>,
+        /// Preserved underlying typed error source.
+        source: SharedErrorSource,
+    },
 }
 
 impl PipelineError {
@@ -119,7 +128,9 @@ impl PipelineError {
             Self::UpstreamConnectFailed { .. } => PipelineErrorCode::UpstreamConnectFailed,
             Self::UpstreamProtocolFailed { .. } => PipelineErrorCode::UpstreamProtocolFailed,
             Self::DownstreamDisconnected { .. } => PipelineErrorCode::DownstreamDisconnected,
-            Self::InternalAdapterFailure { .. } => PipelineErrorCode::InternalAdapterFailure,
+            Self::InternalAdapterFailure { .. } | Self::InternalAdapterFailureWithSource { .. } => {
+                PipelineErrorCode::InternalAdapterFailure
+            }
         }
     }
 
@@ -149,8 +160,76 @@ impl fmt::Display for PipelineError {
             Self::InternalAdapterFailure { reason } => {
                 write!(f, "internal adapter failure: {reason}")
             }
+            Self::InternalAdapterFailureWithSource { reason, source } => {
+                write!(f, "internal adapter failure: {reason}: {source}")
+            }
         }
     }
 }
 
-impl std::error::Error for PipelineError {}
+impl std::error::Error for PipelineError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InternalAdapterFailureWithSource { source, .. } => Some(source.as_error()),
+            _ => None,
+        }
+    }
+}
+
+impl TaizErrorMetadata for PipelineError {
+    fn code_str(&self) -> &'static str {
+        self.code().as_str()
+    }
+
+    fn subsystem(&self) -> &'static str {
+        "pipeline"
+    }
+
+    fn operation(&self) -> &'static str {
+        match self {
+            Self::MalformedRequest { .. } | Self::UnsupportedRequest { .. } => "admit_request",
+            Self::NoDispatchPlan { .. } | Self::UnsupportedUpstream { .. } => "plan_dispatch",
+            Self::UpstreamConnectFailed { .. } => "connect_upstream",
+            Self::UpstreamProtocolFailed { .. } => "relay_upstream",
+            Self::DownstreamDisconnected { .. } => "relay_downstream",
+            Self::InternalAdapterFailure { .. } | Self::InternalAdapterFailureWithSource { .. } => {
+                "adapter_dispatch"
+            }
+        }
+    }
+
+    fn category(&self) -> ErrorCategory {
+        match self {
+            Self::MalformedRequest { .. } | Self::UnsupportedRequest { .. } => {
+                ErrorCategory::Validation
+            }
+            Self::NoDispatchPlan { .. } => ErrorCategory::Routing,
+            Self::UnsupportedUpstream { .. } => ErrorCategory::Configuration,
+            Self::UpstreamConnectFailed { .. }
+            | Self::UpstreamProtocolFailed { .. }
+            | Self::DownstreamDisconnected { .. } => ErrorCategory::Transport,
+            Self::InternalAdapterFailure { .. } | Self::InternalAdapterFailureWithSource { .. } => {
+                ErrorCategory::Internal
+            }
+        }
+    }
+
+    fn error_class(&self) -> ErrorKindClass {
+        match self {
+            Self::MalformedRequest { .. }
+            | Self::UnsupportedRequest { .. }
+            | Self::DownstreamDisconnected { .. } => ErrorKindClass::ClientCaused,
+            Self::InternalAdapterFailure { .. } | Self::InternalAdapterFailureWithSource { .. } => {
+                ErrorKindClass::ProgrammingDefect
+            }
+            Self::NoDispatchPlan { .. }
+            | Self::UnsupportedUpstream { .. }
+            | Self::UpstreamConnectFailed { .. }
+            | Self::UpstreamProtocolFailed { .. } => ErrorKindClass::ExpectedOperational,
+        }
+    }
+
+    fn is_retryable(&self) -> bool {
+        matches!(self, Self::UpstreamConnectFailed { .. })
+    }
+}

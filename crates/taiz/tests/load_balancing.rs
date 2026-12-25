@@ -163,6 +163,7 @@ impl LoadBalancingAlgorithm for KeyedHashStubAlgorithm {
             .cloned()
             .ok_or_else(|| LoadBalancerError::InternalFailure {
                 reason: Arc::from("out of bounds"),
+                source: None,
             })
     }
 }
@@ -850,20 +851,32 @@ fn generation_isolation_retirement_and_concurrent_groups() -> Result<(), Box<dyn
 
 #[test]
 fn wp009_eligibility_seam_boundaries_and_live_e2e_pingora() -> Result<(), Box<dyn Error>> {
-    // 1. Verify zero Pingora / Hyper / Tokio / unsafe / unwrap / expect in `crates/taiz/src/lb/`.
-    let lb_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lb");
-    for entry in fs::read_dir(&lb_dir)? {
-        let path = entry?.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            let content = fs::read_to_string(&path)?;
-            for forbidden in [
-                "pingora", "tokio", "hyper", "unsafe", ".unwrap(", ".expect(",
-            ] {
-                assert!(
-                    !content.contains(forbidden),
-                    "forbidden token {forbidden:?} found in {}",
-                    path.display()
-                );
+    // 1. Verify zero Pingora / Hyper / Tokio / taiz_resilience / unsafe / unwrap / expect in `crates/taiz-lb/src/`.
+    let lb_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../taiz-lb/src");
+    let mut dirs = vec![lb_root];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                let content = fs::read_to_string(&path)?;
+                let prod_slice = content.split("#[cfg(test)]").next().unwrap_or(&content);
+                for forbidden in [
+                    "pingora",
+                    "tokio",
+                    "hyper",
+                    "taiz_resilience",
+                    "unsafe",
+                    ".unwrap(",
+                    ".expect(",
+                ] {
+                    assert!(
+                        !prod_slice.contains(forbidden),
+                        "forbidden token {forbidden:?} found in {}",
+                        path.display()
+                    );
+                }
             }
         }
     }
@@ -962,10 +975,7 @@ fn wp009_eligibility_seam_boundaries_and_live_e2e_pingora() -> Result<(), Box<dy
         &reg,
         [(dns_group_id, AlgorithmConfig::RoundRobin)],
     )?);
-    let sel_1 = dns_lb.select(&SelectionInput::from_resolved(
-        resolved.decision(),
-        resolved.candidates(),
-    )?)?;
+    let sel_1 = dns_lb.select(&SelectionInput::new(resolved.candidates()))?;
     assert_eq!(sel_1.backend_id().as_str(), "b-dns-1");
 
     // 4. End-to-end live HTTP/1.1: Client -> PingoraEngine -> RoutedDispatcher<LoadBalancer>

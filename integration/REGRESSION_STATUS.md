@@ -1,6 +1,20 @@
 # Regression status
 
-Last updated: 2026-12-20
+Last updated: 2026-12-25
+
+## WP-009 — Health & Resilience Engine integration
+
+- **Revision**: Working tree on top of `bd8c75f` (`main`, crate version `0.1.3`)
+- **Packages included**: `WP-001`..`WP-008`, `WP-009` (`taiz::resilience`, `ADR-008`)
+- **Commands executed**:
+  - `cargo fmt --all -- --check` — exit `0`
+  - `cargo clippy --workspace --all-targets --all-features -- -D warnings` — exit `0`
+  - `cargo test --workspace --all-features --offline` — exit `0` (`4` `taiz` unit tests + `4` `engine_abstraction` tests + `6` `health_resilience` tests + `6` `http_pipeline` tests + `5` `joint_integration` tests + `7` `load_balancing` tests + `6` `pingora_adapter` tests + `6` `routing_upstream` tests + `6` `runtime_lifecycle` tests + `2` `smoke` tests + `7` `taiz-domain` contract tests + `1` `compile_fail` doctest = `60` passed, `0` failed, `0` ignored)
+  - `cargo test -p taiz --test health_resilience --offline` — exit `0` (`6` passed, `0` failed, `0` ignored)
+  - `cargo check --workspace --all-targets --all-features --offline` — exit `0`
+  - `cargo doc --workspace --all-features --no-deps --offline` — exit `0`
+- **Known failures and owners**: None
+- **Environment**: Pop!_OS 24.04 LTS (`x86_64`), `rustc 1.100.0 (0ef1bc386 2026-11-09)`, `cargo 1.100.0 (3acc79c0c 2026-11-05)`
 
 ## WP-008 — Load Balancing Engine integration
 

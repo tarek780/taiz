@@ -58,3 +58,9 @@
 - Status: Proposed (2026-12-20; see `decisions/proposals/ADR-008-proposal-health-resilience-and-pipeline-hooks.md`)
 - Decision: Expose `taiz::resilience` with separated Health and Circuit Breaker state machines, explicit passive failure classification, bounded active probe scheduler over WP-010 `ProbeTransport`, retry/failover engine with retry budgets/deadlines, WP-012 telemetry sink, and additive backwards-compatible retry/timeout hooks on `taiz::pipeline::RequestDispatcher` + `DispatchPlan`.
 - Boundary: Zero new Cargo dependencies; zero Pingora/Tokio/Hyper types in `taiz::resilience`; no duplicate DNS/TLS/socket stack; unsafe/non-replayable/post-commit retries strictly forbidden.
+
+## ADR-009 — Crate extraction (`taiz-observability`, `taiz-lb`, `taiz-resilience`), error chains, and observability boundaries
+
+- Status: Proposed (2026-12-25; see `decisions/proposals/ADR-009-proposal-crate-separation-errors-observability.md`)
+- Decision: Extract `taiz-lb` and `taiz-resilience` into independent workspace crates over `taiz-domain` and `taiz-observability` (`thiserror` + `tracing` + bounded internal metrics/telemetry pipeline, keeping OTLP/SDK initialization strictly in composition roots); share `BackendCandidate`/`UpstreamCandidates` in `taiz-domain` so `taiz-lb` and `taiz-resilience` have zero cross-dependency.
+- Boundary: Zero Pingora/Tokio/Hyper/OTLP types in `taiz-domain`, `taiz-observability`, `taiz-lb`, or `taiz-resilience`; `anyhow` restricted to application composition roots; telemetry failures/saturation never block or fail data-plane operations.
