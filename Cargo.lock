@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "taiz"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2211,7 +2211,7 @@ dependencies = [
 
 [[package]]
 name = "taiz-config"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arc-swap",
  "serde",
@@ -2224,11 +2224,11 @@ dependencies = [
 
 [[package]]
 name = "taiz-domain"
-version = "0.1.4"
+version = "0.1.5"
 
 [[package]]
 name = "taiz-lb"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arc-swap",
  "taiz-domain",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "taiz-network"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "bytes",
  "h3",
@@ -2260,7 +2260,7 @@ dependencies = [
 
 [[package]]
 name = "taiz-observability"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "taiz-resilience"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arc-swap",
  "taiz-domain",
