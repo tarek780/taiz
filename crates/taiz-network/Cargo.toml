@@ -1,0 +1,47 @@
+[package]
+name = "taiz-network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Engine-neutral DNS, TCP/UDP/Unix socket, connection pool policy, TLS/mTLS, HTTP/3 adapter contracts, active probe transport, and graceful connection lifecycle management"
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[features]
+default = []
+tls-rustls = [
+    "dep:rustls",
+    "dep:rustls-pemfile",
+    "dep:rustls-pki-types",
+    "dep:tokio",
+    "dep:tokio-rustls",
+]
+http3-quinn = [
+    "tls-rustls",
+    "dep:bytes",
+    "dep:h3",
+    "dep:h3-quinn",
+    "dep:http",
+    "dep:quinn",
+]
+
+[dependencies]
+bytes = { version = "=1.12.2", optional = true }
+h3 = { version = "=0.0.8", optional = true }
+h3-quinn = { version = "=0.0.10", optional = true }
+http = { version = "=1.6.0", optional = true }
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"], optional = true }
+rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-pemfile = { version = "=2.2.0", optional = true }
+rustls-pki-types = { version = "=1.16.0", optional = true }
+taiz-domain = { version = "0.1.4", path = "../taiz-domain" }
+taiz-observability = { version = "0.1.4", path = "../taiz-observability" }
+taiz-resilience = { version = "0.1.4", path = "../taiz-resilience" }
+thiserror = "=2.0.24"
+tokio = { version = "=1.54.2", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"], optional = true }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"], optional = true }
+tracing = "=0.1.45"
+
+[lints]
+workspace = true

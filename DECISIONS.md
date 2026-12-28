@@ -64,3 +64,9 @@
 - Status: Proposed (2026-12-25; see `decisions/proposals/ADR-009-proposal-crate-separation-errors-observability.md`)
 - Decision: Extract `taiz-lb` and `taiz-resilience` into independent workspace crates over `taiz-domain` and `taiz-observability` (`thiserror` + `tracing` + bounded internal metrics/telemetry pipeline, keeping OTLP/SDK initialization strictly in composition roots); share `BackendCandidate`/`UpstreamCandidates` in `taiz-domain` so `taiz-lb` and `taiz-resilience` have zero cross-dependency.
 - Boundary: Zero Pingora/Tokio/Hyper/OTLP types in `taiz-domain`, `taiz-observability`, `taiz-lb`, or `taiz-resilience`; `anyhow` restricted to application composition roots; telemetry failures/saturation never block or fail data-plane operations.
+
+## ADR-010 — Network & connection management (`taiz-network`) and HTTP/3 provider selection (`quinn` + `h3`)
+
+- Status: Proposed (2026-12-28; see `decisions/proposals/ADR-010-proposal-network-and-http3-providers.md`)
+- Decision: Create `crates/taiz-network` owning engine-neutral contracts for DNS (TTL + negative cache + single-flight), TCP/UDP/Unix sockets, pool identity compatibility policy (reusing Pingora `0.9.1`'s pool), TLS/mTLS policy & expiry monitoring, real TCP/HTTP/1.1 `ProbeTransport`, graceful draining lifecycle, bounded network metrics, and HTTP/3 adapter contracts. Select `quinn` + `h3` (`MIT OR Apache-2.0`, pure Rust + `rustls`) over `quiche` (`BSD-2-Clause` + BoringSSL) behind `Http3Provider` with separate inbound/outbound capabilities and `enable_0rtt = false` default.
+- Boundary: Zero Pingora/Quinn/h3/quiche/Tokio types in `taiz-network` public APIs; live `quinn`/`h3` crate linking deferred until available in Cargo cache.

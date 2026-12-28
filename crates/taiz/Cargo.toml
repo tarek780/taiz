@@ -12,10 +12,12 @@ readme.workspace = true
 anyhow = "=1.0.105"
 arc-swap = "=1.9.5"
 pingora = { version = "=0.9.1", features = ["proxy"] }
-taiz-domain = { version = "0.1.3", path = "../taiz-domain" }
-taiz-lb = { version = "0.1.3", path = "../taiz-lb" }
-taiz-observability = { version = "0.1.3", path = "../taiz-observability", features = ["subscriber"] }
-taiz-resilience = { version = "0.1.3", path = "../taiz-resilience" }
+taiz-config = { version = "0.1.4", path = "../taiz-config" }
+taiz-domain = { version = "0.1.4", path = "../taiz-domain" }
+taiz-lb = { version = "0.1.4", path = "../taiz-lb" }
+taiz-network = { version = "0.1.4", path = "../taiz-network" }
+taiz-observability = { version = "0.1.4", path = "../taiz-observability", features = ["subscriber"] }
+taiz-resilience = { version = "0.1.4", path = "../taiz-resilience" }
 thiserror = "=2.0.24"
 tracing = "=0.1.45"
 

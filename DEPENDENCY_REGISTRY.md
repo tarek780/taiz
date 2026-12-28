@@ -12,118 +12,95 @@ evidence is recorded.
 |---|---|
 | Name | `arc-swap` |
 | Upstream | `https://github.com/vorner/arc-swap` |
-| Version | `=1.9.5` (`Cargo.lock` checksum `84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5`) |
-| License | `MIT OR Apache-2.0` (verified via `cargo metadata --offline`) |
-| Transitives | `rustversion` `1.0.23` (proc-macro build-time helper; `MIT OR Apache-2.0`). Optional `serde` feature disabled. |
-| Purpose | Lock-free / wait-free-to-call atomic `Arc<DomainSnapshot>` reads and atomic snapshot pointer swaps in `taiz::runtime::RuntimeStore`. |
-| Scope | Private internal field inside `crates/taiz/src/runtime.rs`; never exposed in public API signatures. `crates/taiz-domain` does not depend on it. |
-| Performance | Hot-path reader acquisition (`ArcSwap::load_full`) avoids reader mutex contention; publications are rare and serialized behind a private writer mutex. |
-| Maintenance | Widely used, mature Rust crate (`1.9.5`) maintained by `vorner` with minimal dependency footprint (`rustversion` only). |
-| Security | No network/I/O/serialization surface; isolated to atomic `Arc` swapping in-process. `crates/taiz` maintains `unsafe_code = "forbid"`. |
-| Replacement | `ArcSwap` is kept private behind `taiz::runtime::RuntimeStore`. Replacing it requires editing only `RuntimeStore` internals; `RuntimeHandle` and public contracts stay unchanged. |
-| Decision | **Wrap** (approved for WP-003 on 2026-12-08) |
+| Version | `=1.9.5` |
+| License | `MIT OR Apache-2.0` |
+| Purpose | Lock-free atomic `Arc<DomainSnapshot>` / `Arc<ConfigGeneration>` reads and pointer swaps. |
+| Scope | `taiz::runtime`, `taiz-lb`, `taiz-resilience`, `taiz-config`. Never exposed publicly. |
+| Decision | **Wrap** |
 
-### 2. `rustversion` (transitive of `arc-swap`)
-
-| Field | Required information |
-|---|---|
-| Name | `rustversion` |
-| Upstream | `https://github.com/dtolnay/rustversion` |
-| Version | `1.0.23` (`Cargo.lock` checksum `cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f`) |
-| License | `MIT OR Apache-2.0` (verified via `cargo metadata --offline`) |
-| Transitives | None |
-| Purpose | Compile-time `rustc` version conditional compilation macro required by `arc-swap`. |
-| Scope | Transitive proc-macro dependency of `arc-swap` in `crates/taiz` only (`taiz-domain` remains dependency-free). |
-| Performance | Compile-time proc-macro only; zero runtime hot-path cost. |
-| Maintenance | Widely used, actively maintained by `dtolnay`. |
-| Security | Proc-macro evaluated at build time; zero network or runtime attack surface. |
-| Replacement | Removed automatically if `arc-swap` is ever replaced. |
-| Decision | **Adopt (transitive)** |
-
-### 3. `pingora` (`features = ["proxy"]`)
+### 2. `pingora` (`features = ["proxy"]`)
 
 | Field | Required information |
 |---|---|
 | Name | `pingora` (umbrella crate) |
 | Upstream | `https://github.com/cloudflare/pingora` |
-| Version | `=0.9.1` (`Cargo.lock` checksum `f97ba6539118cd573350647f34c2cd1fc288bd7ac94cb4597b05b3d0272bb5db`) |
-| License | `Apache-2.0` (verified via `cargo metadata --offline` across `pingora` and all `pingora-*` `0.9.1` sub-crates) |
-| Transitives | `pingora-core 0.9.1`, `pingora-proxy 0.9.1`, `pingora-error 0.9.1`, `pingora-http 0.9.1`, `pingora-pool 0.9.1`, `pingora-runtime 0.9.1`, `pingora-timeout 0.9.1`, `pingora-cache 0.9.1`, `pingora-lru 0.9.1`, `pingora-header-serde 0.9.1` (all `Apache-2.0`); runtime ecosystem crates including `tokio 1.54.2` (`MIT`), `http 1.6.0` (`MIT OR Apache-2.0`), `h2 0.4.21` (`MIT`), `bytes 1.12.2` (`MIT`), `zstd-sys`/`libz-ng-sys` (`Apache-2.0`/`MIT`/`BSD-3-Clause`/`Zlib`). All resolved licenses are permissive OSI licenses (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `Zlib`, `BSL-1.0`, `Unicode-3.0`, `CC0-1.0`, `Unlicense`; Windows/UEFI-only `r-efi` is unused on Linux). No TLS provider feature (`rustls`/`openssl`/`boringssl`/`s2n`) is enabled in WP-005. |
-| Purpose | Initial HTTP/1.1 data-plane engine adapter (`ADR-001`) hosting the proxy service behind `taiz::engine::ProxyEngine`. |
-| Scope | Private to `crates/taiz/src/engine/pingora/mod.rs` only; never exposed in public `taiz` or `taiz-domain` signatures (`taiz-domain` has zero third-party dependencies). |
-| Performance | Data-plane engine running Tokio worker runtimes internally per service; isolated behind `PingoraEngine`. |
-| Maintenance | Actively maintained by Cloudflare (`0.9.1`); compiles cleanly on `rustc 1.100.0` (edition `2024`, MSRV `1.100`). |
-| Security | Note: `pingora-core 0.9.1` pulls in `serde_yaml 0.9.34+deprecated` (and `unsafe-libyaml 0.2.11`) for its built-in YAML loader, which `taiz` bypasses by using `Server::new_with_opt_and_conf(None, server_conf)` without YAML parsing. Native `zstd-sys` and `libz-ng-sys` require a C compiler (`cc`/`cmake`) at build time. No TLS provider is linked in WP-005. |
-| Replacement | `Pingora` types (`Server`, `ProxyHttp`, `Session`, `HttpPeer`, `ShutdownSignalWatch`, `ServiceWithDependents`) are strictly private to `crates/taiz/src/engine/pingora/mod.rs`. Swapping engines requires only a new `ProxyEngine` implementation. |
-| Decision | **Wrap** (approved for WP-005 on 2026-12-18 with `features = ["proxy"]` and no TLS provider) |
+| Version | `=0.9.1` |
+| License | `Apache-2.0` |
+| Purpose | Initial HTTP/1.1 & HTTP/2 proxy engine adapter (`ADR-001`), reusing upstream pooling, `PeerOptions`, and `TcpKeepalive`. |
+| Scope | Private to `crates/taiz/src/engine/pingora/`. |
+| Decision | **Wrap** |
 
-### 4. `thiserror`
+### 3. `thiserror` & `anyhow`
 
 | Field | Required information |
 |---|---|
-| Name | `thiserror` |
-| Upstream | `https://github.com/dtolnay/thiserror` |
-| Version | `=2.0.24` |
-| License | `MIT OR Apache-2.0` (verified in local registry manifest) |
-| Transitives | `thiserror-impl 2.0.24` (`MIT OR Apache-2.0` proc-macro; `std`-only runtime) |
-| Purpose | Declarative `#[derive(Error)]` with structured `#[source]` / `#[from]` error chains across `taiz-observability`, `taiz-lb`, `taiz-resilience`, and `taiz` without losing typed causes. |
-| Scope | Library crates (`taiz-observability`, `taiz-lb`, `taiz-resilience`, `taiz`). `taiz-domain` remains `std`-only. |
-| Performance | Compile-time macro expansion only; zero runtime overhead. |
-| Maintenance | Standard Rust error-derive crate maintained by `dtolnay` (MSRV `1.77`). |
-| Security | Proc-macro only; zero runtime network/I/O attack surface. |
-| Replacement | Mechanical manual `Display` + `Error::source` impls if ever removed. |
-| Decision | **Adopt** (WP-009-O, `ADR-009`, 2026-12-25) |
+| Name | `thiserror = "=2.0.24"`, `anyhow = "=1.0.105"` |
+| Upstream | `https://github.com/dtolnay/thiserror`, `https://github.com/dtolnay/anyhow` |
+| License | `MIT OR Apache-2.0` |
+| Purpose | Typed error hierarchies with `#[source]` chains (`thiserror` in libraries) and composition-root formatting (`anyhow` strictly in `crates/taiz/src/main.rs`). |
+| Decision | **Adopt** |
 
-### 5. `tracing` & `tracing-subscriber`
+### 4. `tracing`, `tracing-subscriber`
 
 | Field | Required information |
 |---|---|
-| Name | `tracing` + `tracing-subscriber` (`features = ["fmt", "registry", "env-filter", "std"]`, optional/composition-root only) |
+| Name | `tracing = "=0.1.45"`, `tracing-subscriber = "=0.3.24"` |
 | Upstream | `https://github.com/tokio-rs/tracing` |
-| Version | `tracing = "=0.1.45"` (already in `Cargo.lock`, checksum `9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77`), `tracing-subscriber = "=0.3.24"` |
-| License | `MIT` (transitives `tracing-core 0.1.37`, `tracing-attributes`, `tracing-log 0.2.0`, `sharded-slab 0.1.7`, `matchers 0.2.0`, `thread_local 1.1.10`, `nu-ansi-term 0.50.3` — all permissive OSI `MIT` / `Apache-2.0` / `MIT OR Apache-2.0`) |
-| Purpose | Structured spans, parent-child correlation, and non-blocking event emission in library crates (`tracing` only) plus subscriber initialization solely in `taiz` composition roots and test suites (`tracing-subscriber`). |
-| Scope | `tracing` used across `taiz-observability`, `taiz-lb`, `taiz-resilience`, `taiz`; `tracing-subscriber` restricted behind `taiz-observability`'s optional `"subscriber"` feature and `taiz` binary/tests. |
-| Performance | Fast zero-allocation span/event filtering when disabled or sampled. |
-| Maintenance | Standard Rust instrumentation facade (`tokio-rs/tracing`). |
-| Security | No network collectors; bounded contextual fields avoid high-cardinality/PII leakage. |
-| Replacement | Wrapped via `taiz-observability` spans, `CorrelationContext`, and `MetricsRecorder`. |
-| Decision | **Adopt** (WP-009-O, `ADR-009`, 2026-12-25) |
+| License | `MIT` |
+| Purpose | Library instrumentation (`tracing`) and composition-root subscriber initialization (`tracing-subscriber` behind optional `subscriber` feature / tests). |
+| Decision | **Adopt** |
 
-### 6. `anyhow`
+### 5. `serde` & `toml_edit` (`WP-011`)
 
 | Field | Required information |
 |---|---|
-| Name | `anyhow` |
-| Upstream | `https://github.com/dtolnay/anyhow` |
-| Version | `=1.0.105` |
-| License | `MIT OR Apache-2.0` (verified in local registry manifest) |
-| Transitives | None (`std` only) |
-| Purpose | Ergonomic error context and termination formatting strictly at application/binary composition roots (`crates/taiz/src/main.rs`). |
-| Scope | Application composition root (`crates/taiz/src/main.rs`) ONLY; forbidden as a replacement for typed library/domain error contracts. |
-| Performance | Control-plane startup/shutdown path only. |
-| Maintenance | Standard Rust application-error crate maintained by `dtolnay`. |
-| Security | Zero network or I/O surface; no secret injection. |
-| Replacement | `Box<dyn std::error::Error + Send + Sync>` at `main()`. |
-| Decision | **Adopt (composition root only)** (WP-009-O, `ADR-009`, 2026-12-25) |
+| Name | `serde = "=1.0.230"` (`derive`), `toml_edit = "=0.25.22"` (`default-features = false`, `features = ["parse"]`) |
+| Upstream | `https://github.com/serde-rs/serde`, `https://github.com/toml-rs/toml` |
+| License | `MIT OR Apache-2.0` |
+| Purpose | Typed configuration schema (`serde`) and standards-compliant TOML v1.1 parsing (`toml_edit::Document`) in `taiz-config`. |
+| Scope | `crates/taiz-config` only. |
+| Decision | **Adopt** |
 
-## Deferred dependencies
-
-- TLS providers (`rustls`, `openssl`, `boringssl`, `s2n`), configuration parsers, and OpenTelemetry SDK/OTLP exporters (`opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry` — pending lock-step version alignment in WP-012) remain deferred until their designated work packages and explicit review.
-
-## Required record for every dependency
+### 6. `rustls`, `tokio-rustls`, `rustls-pemfile`, `rustls-pki-types`, `ring` (`WP-010` feature `tls-rustls`)
 
 | Field | Required information |
 |---|---|
-| Name | Exact crate/package |
-| Upstream | Canonical repository or package URL |
-| Version | Exact pinned version |
-| License | Exact package license and license-file evidence |
-| Transitives | Relevant transitive license/security notes |
-| Purpose | Why the dependency is needed |
-| Scope | Crates/modules that use it |
-| Performance | Hot-path or control-plane classification |
-| Maintenance | Release and maintenance assessment |
-| Security | Advisory/audit review and known limitations |
-| Replacement | Adapter or migration strategy |
-| Decision | Adopt / Wrap / Integrate / Extend / Build |
+| Name | `rustls = "=0.23.49"`, `tokio-rustls = "=0.26.6"`, `rustls-pemfile = "=2.2.0"`, `rustls-pki-types = "=1.16.0"`, `ring = "0.17.14"` |
+| Upstream | `https://github.com/rustls/rustls`, `https://github.com/rustls/tokio-rustls` |
+| License | `Apache-2.0 OR ISC OR MIT` (`ring`: `ISC`/permissive) |
+| Purpose | Real TLS 1.2/1.3 termination, upstream HTTPS verification, mTLS client cert verification (`WebPkiClientVerifier`), and atomic zero-downtime certificate rotation (`RotatingCertResolver`). |
+| Scope | Opt-in `tls-rustls` feature in `crates/taiz-network/src/tls_rustls.rs`; zero public leakage. |
+| Security note | Kept intentionally on `ring` (`0.17.14`) to avoid CMake/`aws-lc-sys` build dependency on Linux-first offline builds; `verify_cert = true` and `verify_hostname = true` default. |
+| Decision | **Wrap (feature-gated)** |
+
+### 7. `quinn`, `h3`, `h3-quinn` (`WP-010` feature `http3-quinn`, `ADR-010` / `ADR-HTTP3-PROVIDER`)
+
+| Field | Required information |
+|---|---|
+| Name | `quinn = "=0.11.12"`, `h3 = "=0.0.8"`, `h3-quinn = "=0.0.10"`, `bytes = "=1.12.2"`, `http = "=1.6.0"`, `tokio = "=1.54.2"` |
+| Upstream | `https://github.com/quinn-rs/quinn`, `https://github.com/hyperium/h3` |
+| License | `MIT OR Apache-2.0` (`h3`/`h3-quinn`/`bytes`: `MIT`, `http`: `MIT OR Apache-2.0`, `quinn`: `MIT OR Apache-2.0`) |
+| Purpose | Independent inbound HTTP/3 & QUIC adapter (`QuinnH3Server`, `QuinnH3Provider`) with TLS 1.3, ALPN `h3`, flow control, cancellation, graceful shutdown, and HTTP/3 -> HTTP/1.1 upstream forwarding. |
+| Scope | Opt-in `http3-quinn` feature in `crates/taiz-network/src/http3_quinn.rs`; zero public leakage of `quinn`/`h3`/`h3-quinn`/`tokio` types. |
+| Alternatives evaluated | `cloudflare/quiche` (`BSD-2-Clause` + BoringSSL native C/C++ toolchain), `s2n-quic` (`Apache-2.0`). |
+| Security note | `enable_0rtt = false` strictly enforced by default; outbound HTTP/3 remains separate and disabled (`outbound_supported = false`). |
+| Decision | **Wrap (feature-gated)** |
+
+### 8. `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry` (`WP-012` feature `otlp`)
+
+| Field | Required information |
+|---|---|
+| Name | `opentelemetry = "=0.27.1"`, `opentelemetry_sdk = "=0.27.1"`, `opentelemetry-otlp = "=0.27.0"`, `tracing-opentelemetry = "=0.27.0"` |
+| Upstream | `https://github.com/open-telemetry/opentelemetry-rust` |
+| License | `Apache-2.0` |
+| Purpose | Real OTLP HTTP-proto binary trace and metric export (`OtlpTelemetryHandle`) with configurable sampling, resource attributes, bounded flush, and graceful shutdown. |
+| Scope | Opt-in `otlp` feature in `crates/taiz-observability/src/otlp_exporter.rs` (composition root only; libraries never initialize providers). |
+| Note | OTLP **logs** export and `metrics-exporter-prometheus` are not enabled; Prometheus scraping is served directly via bounded std `PrometheusHttpServer` reusing `AtomicMetricsRegistry` (single metrics registry, zero duplicate system). |
+| Decision | **Wrap (feature-gated, composition root only)** |
+
+## Deferred & evaluated dependencies
+
+- `notify` (OS `inotify` watcher behind `taiz-config::watcher`; zero-dependency polling fallback with debounce and atomic-rename tolerance is implemented and tested).
+- `hickory-resolver` (async DNS wire resolver behind `taiz-network::dns::DnsResolver`; non-blocking `SystemDnsResolver` + bounded TTL/negative/single-flight `CachingDnsResolver` is implemented and tested).
+- `pingora-rustls` / `x509-parser` (direct Pingora TLS integration; real standalone TLS/mTLS/rotation is verified via `taiz-network::tls_rustls`).
+- `figment`, `config`, `validator`, `schemars` (evaluated in `WP-011`; not adopted to avoid redundant dependencies alongside `serde` + `toml_edit`).

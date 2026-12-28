@@ -1,0 +1,73 @@
+# Taiz Example Configuration (schema_version = 1)
+# See crates/taiz-config/src/schema.rs for field documentation and defaults.
+
+schema_version = 1
+
+[runtime]
+service_name = "taiz-edge"
+worker_threads = 2
+shutdown_timeout_ms = 5000
+
+[defaults]
+lb_algorithm = "round-robin"
+connect_timeout_ms = 2000
+per_try_timeout_ms = 10000
+overall_deadline_ms = 30000
+
+[[listeners]]
+id = "http-public"
+bind_addr = "127.0.0.1:8080"
+protocol = "http1"
+
+[[upstreams]]
+id = "api-pool"
+lb_algorithm = "weighted-round-robin"
+
+[[upstreams.backends]]
+id = "api-1"
+scheme = "http"
+host = "127.0.0.1"
+port = 9001
+weight = 2
+
+[[upstreams.backends]]
+id = "api-2"
+scheme = "http"
+host = "127.0.0.1"
+port = 9002
+weight = 1
+
+[[routes]]
+id = "api-route"
+host = "api.example.test"
+path_prefix = "/api"
+methods = ["GET", "POST"]
+upstream_group = "api-pool"
+
+[dns]
+lookup_timeout_ms = 3000
+min_positive_ttl_secs = 5
+max_positive_ttl_secs = 300
+negative_ttl_secs = 15
+max_cache_entries = 4096
+
+[pool]
+enabled = true
+idle_timeout_ms = 60000
+max_idle_per_backend = 32
+max_h2_streams = 100
+
+[resilience]
+health_interval_ms = 5000
+health_timeout_ms = 1000
+breaker_failure_threshold = 5
+breaker_open_duration_ms = 10000
+bulkhead_max_inflight = 1024
+load_shedding_enabled = true
+best_effort_shed_percent = 70
+normal_shed_percent = 85
+high_shed_percent = 95
+
+[observability]
+log_level = "info"
+telemetry_queue_capacity = 1024

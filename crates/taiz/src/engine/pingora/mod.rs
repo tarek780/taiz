@@ -5,6 +5,7 @@
 //! public Taiz signatures.
 
 pub mod config;
+mod network_map;
 
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr, TcpListener};

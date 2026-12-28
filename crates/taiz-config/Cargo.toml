@@ -1,0 +1,21 @@
+[package]
+name = "taiz-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Versioned TOML configuration loading, normalization, validation, semantic diffing, atomic runtime generation publication, hot reload, rollback, and secrets abstraction"
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+arc-swap = "=1.9.5"
+serde = { version = "=1.0.230", features = ["derive"] }
+taiz-domain = { version = "0.1.4", path = "../taiz-domain" }
+taiz-observability = { version = "0.1.4", path = "../taiz-observability" }
+thiserror = "=2.0.24"
+toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
+tracing = "=0.1.45"
+
+[lints]
+workspace = true

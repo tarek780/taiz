@@ -6,10 +6,12 @@ members = [
     "crates/taiz-observability",
     "crates/taiz-lb",
     "crates/taiz-resilience",
+    "crates/taiz-network",
+    "crates/taiz-config",
 ]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 rust-version = "1.100"
 description = "A Rust-based, Linux-first programmable reverse proxy and API gateway"

@@ -5,8 +5,10 @@
 //! routing (`routing`), runtime snapshot lifecycle (`runtime`), HTTP pipeline (`pipeline`),
 //! and engine adapters (`engine`).
 
+pub use taiz_config as config;
 pub use taiz_domain as domain;
 pub use taiz_lb as lb;
+pub use taiz_network as network;
 pub use taiz_observability as observability;
 
 pub mod engine;
