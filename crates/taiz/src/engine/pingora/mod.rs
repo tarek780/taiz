@@ -4,6 +4,7 @@
 //! `ExecutionPhase`, etc.) remain encapsulated inside this module and never appear in
 //! public Taiz signatures.
 
+pub mod cache_adapter;
 pub mod config;
 mod network_map;
 
@@ -42,6 +43,9 @@ use crate::pipeline::{
 };
 use crate::runtime::{RuntimeHandle, RuntimeStore};
 
+use cache_adapter::{
+    CacheAdapterLookup, PendingCacheWrite, TaizCacheRuntime, write_cached_response,
+};
 pub use config::PingoraConfig;
 
 const PINGORA_ENGINE_ID: &str = "pingora";
@@ -54,6 +58,7 @@ enum EngineWiring {
         store: RuntimeStore,
         dispatcher: Arc<dyn RequestDispatcher>,
         observer: Option<Arc<dyn PipelineObserver>>,
+        cache: Option<Arc<TaizCacheRuntime>>,
     },
 }
 
@@ -67,6 +72,7 @@ enum PreparedMode {
         store: RuntimeStore,
         dispatcher: Arc<dyn RequestDispatcher>,
         observer: Option<Arc<dyn PipelineObserver>>,
+        cache: Option<Arc<TaizCacheRuntime>>,
     },
 }
 
@@ -96,11 +102,19 @@ impl ProxyHttp for SmokeProxy {
     }
 }
 
+/// Private per-request wrapper keeping cache capture state isolated from `RequestContext`.
+struct PipelineCtx {
+    inner: RequestContext,
+    cache_miss: Option<(taiz_cache::CacheKey, bool, bool)>,
+    cache_write: Option<PendingCacheWrite>,
+}
+
 /// Private Pingora `ProxyHttp` implementation driving the WP-006 HTTP/1.1 pipeline.
 struct PipelineProxy {
     store: RuntimeStore,
     dispatcher: Arc<dyn RequestDispatcher>,
     observer: Option<Arc<dyn PipelineObserver>>,
+    cache: Option<Arc<TaizCacheRuntime>>,
 }
 
 impl PipelineProxy {
@@ -165,11 +179,15 @@ impl PipelineProxy {
 }
 
 impl ProxyHttp for PipelineProxy {
-    type CTX = RequestContext;
+    type CTX = PipelineCtx;
 
     fn new_ctx(&self) -> Self::CTX {
         let handle = self.store.acquire();
-        RequestContext::new(handle, self.observer.clone())
+        PipelineCtx {
+            inner: RequestContext::new(handle, self.observer.clone()),
+            cache_miss: None,
+            cache_write: None,
+        }
     }
 
     fn early_request_filter<'life0, 'life1, 'life2, 'async_trait>(
@@ -184,21 +202,21 @@ impl ProxyHttp for PipelineProxy {
         'life1: 'async_trait,
         'life2: 'async_trait,
     {
-        let res = build_request_description(session.req_header(), ctx.generation());
+        let res = build_request_description(session.req_header(), ctx.inner.generation());
         Box::pin(async move {
             match res {
                 Ok(desc) => {
-                    ctx.set_request(desc);
+                    ctx.inner.set_request(desc);
                     Ok(())
                 }
-                Err(err) => Err(Self::reject_with_pipeline_error(ctx, &err)),
+                Err(err) => Err(Self::reject_with_pipeline_error(&mut ctx.inner, &err)),
             }
         })
     }
 
     fn request_filter<'life0, 'life1, 'life2, 'async_trait>(
         &'life0 self,
-        _session: &'life1 mut Session,
+        session: &'life1 mut Session,
         ctx: &'life2 mut Self::CTX,
     ) -> Pin<Box<dyn Future<Output = pingora::Result<bool>> + Send + 'async_trait>>
     where
@@ -208,26 +226,74 @@ impl ProxyHttp for PipelineProxy {
         'life1: 'async_trait,
         'life2: 'async_trait,
     {
-        let plan_result = match ctx.request() {
-            Some(desc) => self
-                .dispatcher
-                .plan(desc, ctx.runtime_handle())
-                .and_then(|plan| {
-                    validate_dispatch_plan(&plan)?;
-                    Ok(plan)
-                }),
-            None => Err(PipelineError::InternalAdapterFailure {
-                reason: Arc::from("request description missing before dispatch"),
-            }),
-        };
+        let cache_lookup = self
+            .cache
+            .as_ref()
+            .map(|c| c.lookup_request(session.req_header()));
 
         Box::pin(async move {
+            if let Some(lookup) = cache_lookup {
+                match lookup {
+                    CacheAdapterLookup::Hit {
+                        status,
+                        headers,
+                        body,
+                        age_secs,
+                        cache_status_header,
+                    } => {
+                        write_cached_response(
+                            session,
+                            status,
+                            &headers,
+                            body,
+                            age_secs,
+                            cache_status_header,
+                        )
+                        .await?;
+                        return Ok(true);
+                    }
+                    CacheAdapterLookup::NotModified { headers, age_secs } => {
+                        write_cached_response(
+                            session,
+                            304,
+                            &headers,
+                            bytes::Bytes::new(),
+                            age_secs,
+                            "REVALIDATED",
+                        )
+                        .await?;
+                        return Ok(true);
+                    }
+                    CacheAdapterLookup::Miss {
+                        key,
+                        request_had_authorization,
+                        request_no_store,
+                    } => {
+                        ctx.cache_miss = Some((key, request_had_authorization, request_no_store));
+                    }
+                    CacheAdapterLookup::Bypass => {}
+                }
+            }
+
+            let plan_result = match ctx.inner.request() {
+                Some(desc) => self
+                    .dispatcher
+                    .plan(desc, ctx.inner.runtime_handle())
+                    .and_then(|plan| {
+                        validate_dispatch_plan(&plan)?;
+                        Ok(plan)
+                    }),
+                None => Err(PipelineError::InternalAdapterFailure {
+                    reason: Arc::from("request description missing before dispatch"),
+                }),
+            };
+
             match plan_result {
                 Ok(plan) => {
-                    ctx.set_plan(plan);
+                    ctx.inner.set_plan(plan);
                     Ok(false)
                 }
-                Err(err) => Err(Self::reject_with_pipeline_error(ctx, &err)),
+                Err(err) => Err(Self::reject_with_pipeline_error(&mut ctx.inner, &err)),
             }
         })
     }
@@ -244,7 +310,7 @@ impl ProxyHttp for PipelineProxy {
         'life2: 'async_trait,
     {
         let mut retry_delay = None;
-        let peer_result = match ctx.plan() {
+        let peer_result = match ctx.inner.plan() {
             Some(plan) => {
                 retry_delay = plan.retry_delay();
                 endpoint_to_socket_addr(plan.endpoint()).map(|addr| {
@@ -260,7 +326,8 @@ impl ProxyHttp for PipelineProxy {
             }),
         };
 
-        let mapped = peer_result.map_err(|err| Self::reject_with_pipeline_error(ctx, &err));
+        let mapped =
+            peer_result.map_err(|err| Self::reject_with_pipeline_error(&mut ctx.inner, &err));
         Box::pin(async move {
             if let Some(delay) = retry_delay
                 && !delay.is_zero()
@@ -285,7 +352,7 @@ impl ProxyHttp for PipelineProxy {
         'life2: 'async_trait,
         'life3: 'async_trait,
     {
-        let update_res = if let Some(plan) = ctx.plan()
+        let update_res = if let Some(plan) = ctx.inner.plan()
             && !plan.preserve_host()
         {
             let host_value = format_endpoint_host_header(plan.endpoint());
@@ -312,20 +379,50 @@ impl ProxyHttp for PipelineProxy {
         'life3: 'async_trait,
     {
         let status = upstream_response.status.as_u16();
-        ctx.record_upstream_status(status);
-        if let (Some(req), Some(plan)) = (ctx.request(), ctx.plan())
-            && !ctx.attempt_status_reported()
+        ctx.inner.record_upstream_status(status);
+        if let (Some(req), Some(plan)) = (ctx.inner.request(), ctx.inner.plan())
+            && !ctx.inner.attempt_status_reported()
         {
             self.dispatcher.on_attempt_complete(
                 req,
-                ctx.runtime_handle(),
+                ctx.inner.runtime_handle(),
                 plan,
                 UpstreamAttemptOutcome::ResponseHeaders { status },
             );
-            ctx.mark_attempt_status_reported();
+            ctx.inner.mark_attempt_status_reported();
         }
         strip_response_hop_by_hop_headers(upstream_response);
+        if let (Some(cache), Some((key, had_auth, req_no_store))) =
+            (self.cache.as_ref(), ctx.cache_miss.take())
+        {
+            ctx.cache_write = Some(cache.prepare_response_capture(
+                key,
+                had_auth,
+                req_no_store,
+                upstream_response,
+            ));
+        }
         Box::pin(async { Ok(()) })
+    }
+
+    fn upstream_response_body_filter(
+        &self,
+        _session: &mut Session,
+        body: &mut Option<bytes::Bytes>,
+        end_of_stream: bool,
+        ctx: &mut Self::CTX,
+    ) -> pingora::Result<Option<Duration>> {
+        if let Some(cache) = self.cache.as_ref()
+            && let Some(ref mut pending) = ctx.cache_write
+        {
+            if let Some(chunk) = body.as_ref() {
+                cache.capture_body_chunk(pending, chunk);
+            }
+            if end_of_stream && let Some(done) = ctx.cache_write.take() {
+                cache.commit_response(done, true);
+            }
+        }
+        Ok(None)
     }
 
     fn fail_to_connect(
@@ -336,13 +433,15 @@ impl ProxyHttp for PipelineProxy {
         mut e: Box<PingoraError>,
     ) -> Box<PingoraError> {
         let code = if e.etype() == &ErrorType::ConnectTimedout {
-            ctx.record_error(PipelineErrorCode::UpstreamConnectFailed);
+            ctx.inner
+                .record_error(PipelineErrorCode::UpstreamConnectFailed);
             UpstreamAttemptFailure::Timeout
         } else {
-            ctx.record_error(PipelineErrorCode::UpstreamConnectFailed);
+            ctx.inner
+                .record_error(PipelineErrorCode::UpstreamConnectFailed);
             UpstreamAttemptFailure::ConnectFailed
         };
-        let should_retry = self.handle_attempt_failure(session, ctx, code);
+        let should_retry = self.handle_attempt_failure(session, &mut ctx.inner, code);
         e.set_retry(should_retry);
         e
     }
@@ -355,10 +454,12 @@ impl ProxyHttp for PipelineProxy {
         ctx: &mut Self::CTX,
         _client_reused: bool,
     ) -> Box<PingoraError> {
+        // Drop any partial cache write on upstream error so corrupt bodies are never stored.
+        ctx.cache_write = None;
         let code = classify_pingora_error(&e);
-        ctx.record_error(code);
+        ctx.inner.record_error(code);
         let failure = classify_attempt_failure(&e, code);
-        let should_retry = self.handle_attempt_failure(session, ctx, failure);
+        let should_retry = self.handle_attempt_failure(session, &mut ctx.inner, failure);
         e.set_retry(should_retry);
         e
     }
@@ -377,10 +478,12 @@ impl ProxyHttp for PipelineProxy {
         'life2: 'async_trait,
         'life3: 'async_trait,
     {
+        ctx.cache_write = None;
         let code = ctx
+            .inner
             .recorded_error()
             .unwrap_or_else(|| classify_pingora_error(e));
-        ctx.record_error(code);
+        ctx.inner.record_error(code);
 
         let status = match e.etype() {
             ErrorType::HTTPStatus(explicit) => *explicit,
@@ -399,9 +502,14 @@ impl ProxyHttp for PipelineProxy {
     }
 
     fn request_summary(&self, _session: &Session, ctx: &Self::CTX) -> String {
-        match ctx.request() {
-            Some(req) => format!("{} {} gen={}", req.method(), req.path(), ctx.generation()),
-            None => format!("unparsed-request gen={}", ctx.generation()),
+        match ctx.inner.request() {
+            Some(req) => format!(
+                "{} {} gen={}",
+                req.method(),
+                req.path(),
+                ctx.inner.generation()
+            ),
+            None => format!("unparsed-request gen={}", ctx.inner.generation()),
         }
     }
 
@@ -419,14 +527,17 @@ impl ProxyHttp for PipelineProxy {
         'life2: 'async_trait,
         'life3: 'async_trait,
     {
+        // Safety net: discard any incomplete cache accumulator at request end.
+        ctx.cache_write = None;
         let req_bytes = session
             .upstream_body_bytes_sent()
-            .map_or(ctx.request_body_bytes(), |n| n as u64);
+            .map_or(ctx.inner.request_body_bytes(), |n| n as u64);
         let resp_bytes =
-            (session.upstream_body_bytes_received() as u64).max(ctx.response_body_bytes());
+            (session.upstream_body_bytes_received() as u64).max(ctx.inner.response_body_bytes());
 
         let outcome = if let Some(err) = e {
             let code = ctx
+                .inner
                 .recorded_error()
                 .unwrap_or_else(|| classify_pingora_error(err));
             if code == PipelineErrorCode::DownstreamDisconnected {
@@ -447,7 +558,7 @@ impl ProxyHttp for PipelineProxy {
             }
         } else if let Some(resp) = session.response_written() {
             let status = resp.status.as_u16();
-            if ctx.plan().is_none() {
+            if ctx.inner.plan().is_none() {
                 RequestOutcome::EarlyResponse { status }
             } else {
                 RequestOutcome::Completed {
@@ -463,7 +574,7 @@ impl ProxyHttp for PipelineProxy {
             }
         };
 
-        ctx.finalize(outcome);
+        ctx.inner.finalize(outcome);
         Box::pin(async {})
     }
 }
@@ -842,8 +953,20 @@ impl PingoraEngine {
                 store,
                 dispatcher,
                 observer,
+                cache: None,
             },
         )
+    }
+
+    /// Attaches an optional [`TaizCacheRuntime`] to a pipeline-mode [`PingoraEngine`].
+    ///
+    /// When absent (the default), proxy behavior is completely unchanged with zero cache overhead.
+    #[must_use]
+    pub fn with_cache(mut self, cache: Arc<TaizCacheRuntime>) -> Self {
+        if let EngineWiring::Pipeline { cache: slot, .. } = &mut self.wiring {
+            *slot = Some(cache);
+        }
+        self
     }
 
     fn build(config: PingoraConfig, wiring: EngineWiring) -> Result<Self, EngineError> {
@@ -1015,6 +1138,7 @@ impl ProxyEngine for PingoraEngine {
                 store,
                 dispatcher,
                 observer,
+                cache,
             } => self
                 .validate_listener_policy()
                 .map(|()| PreparedMode::Pipeline {
@@ -1022,6 +1146,7 @@ impl ProxyEngine for PingoraEngine {
                     store: store.clone(),
                     dispatcher: Arc::clone(dispatcher),
                     observer: observer.clone(),
+                    cache: cache.clone(),
                 }),
         };
 
@@ -1123,6 +1248,7 @@ impl ProxyEngine for PingoraEngine {
                 store,
                 dispatcher,
                 observer,
+                cache,
                 ..
             } => {
                 let mut proxy_service = http_proxy_service(
@@ -1131,6 +1257,7 @@ impl ProxyEngine for PingoraEngine {
                         store: store.clone(),
                         dispatcher: Arc::clone(dispatcher),
                         observer: observer.clone(),
+                        cache: cache.clone(),
                     },
                 );
                 proxy_service.threads = Some(self.config.worker_threads().get());

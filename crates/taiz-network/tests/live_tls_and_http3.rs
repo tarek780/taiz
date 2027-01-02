@@ -190,10 +190,7 @@ impl Http3RequestHandler for ForwardingH3Handler {
     fn handle(&self, req: Http3InboundRequest) -> Http3InboundResponse {
         let Ok(mut tcp) = TcpStream::connect_timeout(&self.upstream_addr, Duration::from_secs(2))
         else {
-            return Http3InboundResponse {
-                status: 502,
-                body: b"upstream connect failed".to_vec(),
-            };
+            return Http3InboundResponse::simple(502, b"upstream connect failed".to_vec());
         };
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(2)));
         let path = if req.uri.starts_with("http") {
@@ -209,10 +206,7 @@ impl Http3RequestHandler for ForwardingH3Handler {
             req.method
         );
         if tcp.write_all(wire.as_bytes()).is_err() {
-            return Http3InboundResponse {
-                status: 502,
-                body: b"upstream write failed".to_vec(),
-            };
+            return Http3InboundResponse::simple(502, b"upstream write failed".to_vec());
         }
         let mut resp = Vec::new();
         let _ = tcp.read_to_end(&mut resp);
@@ -222,7 +216,7 @@ impl Http3RequestHandler for ForwardingH3Handler {
             .map_or("", |(_, b)| b)
             .as_bytes()
             .to_vec();
-        Http3InboundResponse { status: 200, body }
+        Http3InboundResponse::simple(200, body)
     }
 }
 

@@ -1,0 +1,21 @@
+[package]
+name = "taiz-extensions-wasmtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Sandboxed Wasmtime WebAssembly extension runtime, default-deny host capabilities, and versioned ABI v1 for Taiz"
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+arc-swap = "=1.9.5"
+sha2 = "=0.10.9"
+taiz-observability = { version = "0.1.5", path = "../taiz-observability" }
+thiserror = "=2.0.24"
+toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
+tracing = "=0.1.45"
+wasmtime = { version = "=52.0.1", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+
+[lints]
+workspace = true

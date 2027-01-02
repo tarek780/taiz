@@ -340,14 +340,29 @@ fn send_raw_and_read_all(addr: SocketAddr, req: &[u8]) -> Result<String, Box<dyn
 
 #[test]
 fn shared_conformance_registry_and_config_validation() -> Result<(), Box<dyn Error>> {
-    // Default registry includes the three required algorithms cleanly.
+    // Default registry includes all seven built-in algorithms in canonical order.
     let mut registry = AlgorithmRegistry::with_defaults();
     let registered = registry.registered_ids();
     let ids: Vec<&str> = registered.iter().map(AlgorithmId::as_str).collect();
-    assert_eq!(ids, vec!["random", "round-robin", "weighted-round-robin"]);
+    assert_eq!(
+        ids,
+        vec![
+            "consistent-hash",
+            "least-requests",
+            "peak-ewma",
+            "power-of-two-choices",
+            "random",
+            "round-robin",
+            "weighted-round-robin",
+        ]
+    );
     assert!(registry.supports(&AlgorithmId::ROUND_ROBIN));
     assert!(registry.supports(&AlgorithmId::WEIGHTED_ROUND_ROBIN));
     assert!(registry.supports(&AlgorithmId::RANDOM));
+    assert!(registry.supports(&AlgorithmId::LEAST_REQUESTS));
+    assert!(registry.supports(&AlgorithmId::POWER_OF_TWO_CHOICES));
+    assert!(registry.supports(&AlgorithmId::CONSISTENT_HASH));
+    assert!(registry.supports(&AlgorithmId::PEAK_EWMA));
 
     // Invalid algorithm IDs fail validation.
     for bad in ["", "UpperCase", "-leading-dash", "bad space", "a/b"] {
@@ -359,7 +374,7 @@ fn shared_conformance_registry_and_config_validation() -> Result<(), Box<dyn Err
 
     // Unknown algorithm rejected upfront.
     let unknown_cfg = AlgorithmConfig::Custom(CustomAlgorithmConfig::new(
-        AlgorithmId::new("consistent-hash")?,
+        AlgorithmId::new("nonexistent-algo")?,
         BTreeMap::new(),
     ));
     let unknown_err = GenerationPolicy::try_new(

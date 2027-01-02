@@ -57,6 +57,14 @@ pub struct Http3Config {
     pub connection_receive_window_bytes: NonZeroU32,
     /// Maximum QPACK dynamic table capacity in bytes.
     pub qpack_max_table_capacity: u32,
+    /// Maximum concurrent active QUIC connections admitted (defends against floods).
+    pub max_active_connections: usize,
+    /// Maximum request header count per HTTP/3 request (`431` on overflow).
+    pub max_header_count: usize,
+    /// Maximum total request header bytes per HTTP/3 request (`431` on overflow).
+    pub max_header_bytes: usize,
+    /// Maximum inbound request body bytes buffered before returning `413`.
+    pub max_request_body_bytes: usize,
     /// QUIC idle connection timeout.
     pub max_idle_timeout: Duration,
     /// Allow client connection migration across IP/port changes.
@@ -81,6 +89,10 @@ impl Http3Config {
             connection_receive_window_bytes: NonZeroU32::new(8 * 1024 * 1024)
                 .unwrap_or(NonZeroU32::MIN),
             qpack_max_table_capacity: 4096,
+            max_active_connections: 1024,
+            max_header_count: 128,
+            max_header_bytes: 64 * 1024,
+            max_request_body_bytes: 10 * 1024 * 1024,
             max_idle_timeout: Duration::from_secs(30),
             allow_connection_migration: true,
             enable_0rtt: false,
@@ -113,8 +125,35 @@ impl Http3Config {
                 ),
             });
         }
+        if self.max_active_connections == 0
+            || self.max_header_count == 0
+            || self.max_header_bytes == 0
+            || self.max_request_body_bytes == 0
+        {
+            return Err(NetworkError::InvalidConfiguration {
+                reason: Arc::from(
+                    "http/3 connection, header, and body limits must all be non-zero",
+                ),
+            });
+        }
         Ok(())
     }
+}
+
+/// Formats an RFC 7838 `Alt-Svc` header value strictly when HTTP/3 is enabled **and** healthy.
+///
+/// Returns `None` when disabled, unhealthy, or `max_age_secs == 0`, ensuring clients are
+/// never advertised an unavailable HTTP/3 endpoint (`WP-016` §6, `WP-017` §2F).
+#[must_use]
+pub fn format_alt_svc_header(
+    port: u16,
+    max_age_secs: u64,
+    enabled_and_healthy: bool,
+) -> Option<String> {
+    if !enabled_and_healthy || port == 0 || max_age_secs == 0 {
+        return None;
+    }
+    Some(format!("h3=\":{port}\"; ma={max_age_secs}"))
 }
 
 /// Engine-neutral HTTP/3 provider adapter trait (`ADR-010`).

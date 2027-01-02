@@ -41,6 +41,14 @@ impl AlgorithmId {
     pub const WEIGHTED_ROUND_ROBIN: Self = Self(AlgorithmIdRepr::Static("weighted-round-robin"));
     /// Uniform random selection over eligible candidates.
     pub const RANDOM: Self = Self(AlgorithmIdRepr::Static("random"));
+    /// Selects the eligible backend with the fewest active in-flight request reservations.
+    pub const LEAST_REQUESTS: Self = Self(AlgorithmIdRepr::Static("least-requests"));
+    /// Power of Two Choices (P2C) selecting the less-loaded of two random eligible backends.
+    pub const POWER_OF_TWO_CHOICES: Self = Self(AlgorithmIdRepr::Static("power-of-two-choices"));
+    /// Consistent hashing ring with virtual nodes for sticky key affinity.
+    pub const CONSISTENT_HASH: Self = Self(AlgorithmIdRepr::Static("consistent-hash"));
+    /// Peak EWMA latency- and load-aware adaptive selection.
+    pub const PEAK_EWMA: Self = Self(AlgorithmIdRepr::Static("peak-ewma"));
 
     /// Validates an algorithm identifier (`1..=64` lowercase ASCII letters, digits, `'-'`, `'_'`).
     pub fn new(raw: impl AsRef<str>) -> Result<Self, LoadBalancerError> {
@@ -75,6 +83,10 @@ impl AlgorithmId {
             "round-robin" => AlgorithmIdRepr::Static("round-robin"),
             "weighted-round-robin" => AlgorithmIdRepr::Static("weighted-round-robin"),
             "random" => AlgorithmIdRepr::Static("random"),
+            "least-requests" => AlgorithmIdRepr::Static("least-requests"),
+            "power-of-two-choices" => AlgorithmIdRepr::Static("power-of-two-choices"),
+            "consistent-hash" => AlgorithmIdRepr::Static("consistent-hash"),
+            "peak-ewma" => AlgorithmIdRepr::Static("peak-ewma"),
             other => AlgorithmIdRepr::Shared(Arc::from(other)),
         };
         Ok(Self(repr))
@@ -380,6 +392,39 @@ impl CustomAlgorithmConfig {
     }
 }
 
+/// Validated configuration for Consistent Hashing ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConsistentHashConfig {
+    /// Virtual nodes placed on the ring per backend (`1..=4096`).
+    pub vnodes_per_backend: usize,
+}
+
+impl Default for ConsistentHashConfig {
+    fn default() -> Self {
+        Self {
+            vnodes_per_backend: 128,
+        }
+    }
+}
+
+/// Validated configuration for Peak EWMA latency-aware selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeakEwmaConfig {
+    /// Decay factor in basis points (`1..=9999`, higher = slower decay). Default `8000` (0.8).
+    pub decay_bps: u32,
+    /// Penalty latency (microseconds) applied on upstream failure feedback.
+    pub failure_penalty_us: u64,
+}
+
+impl Default for PeakEwmaConfig {
+    fn default() -> Self {
+        Self {
+            decay_bps: 8_000,
+            failure_penalty_us: 250_000,
+        }
+    }
+}
+
 /// Validated configuration union consumed by [`crate::AlgorithmRegistry`].
 #[derive(Debug, Clone)]
 pub enum AlgorithmConfig {
@@ -389,6 +434,14 @@ pub enum AlgorithmConfig {
     WeightedRoundRobin(WeightedRoundRobinConfig),
     /// Uniform random selection.
     Random(RandomConfig),
+    /// Least in-flight active requests.
+    LeastRequests,
+    /// Power of Two Choices using the configured [`RandomSource`].
+    PowerOfTwoChoices(RandomConfig),
+    /// Consistent hash ring requiring `SelectionInput::request_key`.
+    ConsistentHash(ConsistentHashConfig),
+    /// Peak EWMA latency- and load-aware balancer.
+    PeakEwma(PeakEwmaConfig),
     /// Custom statically registered algorithm.
     Custom(CustomAlgorithmConfig),
 }
@@ -401,6 +454,10 @@ impl AlgorithmConfig {
             Self::RoundRobin => &AlgorithmId::ROUND_ROBIN,
             Self::WeightedRoundRobin(_) => &AlgorithmId::WEIGHTED_ROUND_ROBIN,
             Self::Random(_) => &AlgorithmId::RANDOM,
+            Self::LeastRequests => &AlgorithmId::LEAST_REQUESTS,
+            Self::PowerOfTwoChoices(_) => &AlgorithmId::POWER_OF_TWO_CHOICES,
+            Self::ConsistentHash(_) => &AlgorithmId::CONSISTENT_HASH,
+            Self::PeakEwma(_) => &AlgorithmId::PEAK_EWMA,
             Self::Custom(cfg) => cfg.id(),
         }
     }

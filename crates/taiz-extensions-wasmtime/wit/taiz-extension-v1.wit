@@ -1,0 +1,44 @@
+// Design candidate WIT package for future Taiz Component Model ABI v2 (WP-018A).
+// NOTE: Active MVP runtime executes Core Wasm ABI v1 (`taiz_abi_version`,
+// `taiz_on_request_headers`, and `taiz_host_v1::{log_emit, set_request_header, set_response_header}`).
+// Component Model / WIT bindings are PLANNED for v2 once complex DTOs are needed.
+
+package taiz:extension@0.1.0;
+
+interface types {
+    record header {
+        name: string,
+        value: string,
+    }
+
+    enum policy-error {
+        capability-denied,
+        invalid-header,
+        limit-exceeded,
+        internal,
+    }
+
+    variant decision {
+        allow,
+        deny(u16),
+    }
+}
+
+interface host-headers {
+    use types.{header, policy-error};
+    set-request-header: func(h: header) -> result<_, policy-error>;
+    set-response-header: func(h: header) -> result<_, policy-error>;
+}
+
+interface host-telemetry {
+    use types.{policy-error};
+    log-event: func(message: string) -> result<_, policy-error>;
+}
+
+world request-policy-v1 {
+    use types.{decision, policy-error};
+    import host-headers;
+    import host-telemetry;
+
+    export evaluate-request: func(method: string, path: string) -> result<decision, policy-error>;
+}

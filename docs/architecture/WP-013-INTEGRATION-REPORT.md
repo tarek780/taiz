@@ -1,7 +1,7 @@
 # WP-013 — Integration & Production-Readiness Report
 
-**Date:** 2026-12-28  
-**Verdict:** **`Blocked` / `Review Required`** (offline core verified; live HTTP/3, live TLS/mTLS, and live OTLP export blocked on external crates not present in local offline cache).
+**Date:** 2027-01-01  
+**Verdict:** **`Review Required`** (full core + live HTTP/3 inbound, live TLS/mTLS + cert rotation, live Prometheus HTTP scraping, and live OTLP trace/metric export implemented and verified locally; awaiting independent review and owner acceptance before `WP-014`. Outbound HTTP/3, OTLP logs, `pingora-rustls`, and `WP-021`/`WP-022` cache remain deferred).
 
 ## Verified Request Lifecycle
 
@@ -21,12 +21,12 @@ TOML Source (taiz-config)
   -> AtomicMetricsRegistry + render_prometheus_text + OperationalDiagnostics
 ```
 
-## Deviations & Blockers
+## Deviations & Deferred Items
 
 1. **Pingora hook order:** `upstream_peer` selects the upstream backend and maps `PeerOptions` before connecting; `fail_to_connect` drives pre-commit retry/failover via `ResilientDispatcher::plan_retry`; `logging` finalizes attempt feedback and `RequestOutcome`.
-2. **HTTP/3 Gate:** `taiz-network::http3::DeferredQuinnH3Adapter` enforces TLS 1.3 / ALPN `h3` / `enable_0rtt = false` invariants but does not bind a live QUIC UDP listener until `quinn`, `h3`, and `h3-quinn` are fetched.
-3. **TLS/mTLS Gate:** Policy validation, key redaction, and expiry monitoring are verified; live TLS termination/upstream sockets await `pingora-rustls` / `x509-parser`.
-4. **OTLP Gate:** Local tracing, bounded async dispatch, W3C propagation, sampling, redaction, and Prometheus text rendering are verified; live OTLP export awaits `opentelemetry*` / `tracing-opentelemetry`.
+2. **HTTP/3 Gate:** Live **inbound** HTTP/3 is implemented in `taiz-network::http3_quinn` (`quinn` `0.11.12` + `h3` `0.0.8` + `h3-quinn` `0.0.10`, `enable_0rtt = false` default) and verified via `crates/taiz-network/tests/live_tls_and_http3.rs`. **Outbound** HTTP/3 upstream support is a separate capability deferred to `WP-022`.
+3. **TLS/mTLS Gate:** Live TLS 1.2/1.3 termination, upstream HTTPS, CA verification, invalid cert rejection, mTLS, and zero-downtime cert rotation are implemented in `taiz-network::tls_rustls` (`rustls` `0.23.49` + `tokio-rustls` `0.26.6`, `ring` provider). Direct TLS inside `PingoraEngine` via `pingora-rustls` remains deferred.
+4. **OTLP & Prometheus Gate:** Live Prometheus HTTP/1.1 scraping (`taiz-observability::prometheus_http::PrometheusHttpServer`, reusing `AtomicMetricsRegistry`) and live OTLP/HTTP trace/metric export (`taiz-observability::otlp_exporter::OtlpTelemetryHandle`, `opentelemetry` `0.27.1` / `opentelemetry-otlp` `0.27.0` / `tracing-opentelemetry` `0.28.0`) are implemented and verified locally. OTLP **logs** export remains deferred.
 5. **Cache Gate:** Only `CacheTelemetrySink` contracts exist (mock-tested). Production cache belongs to `WP-021`/`WP-022`.
 
 ## Operational Troubleshooting Notes

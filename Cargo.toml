@@ -8,6 +8,8 @@ members = [
     "crates/taiz-resilience",
     "crates/taiz-network",
     "crates/taiz-config",
+    "crates/taiz-cache",
+    "crates/taiz-extensions-wasmtime",
 ]
 
 [workspace.package]

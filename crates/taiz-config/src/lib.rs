@@ -27,10 +27,10 @@ pub use normalizer::normalize_and_resolve_inheritance;
 pub use parser::parse_toml_config;
 pub use reload::{ConfigManager, ConfigMetrics, ConfigMetricsSnapshot, ReloadResult, ReloadStatus};
 pub use schema::{
-    BackendConfig, CURRENT_SCHEMA_VERSION, DefaultsConfig, DnsSectionConfig, ListenerConfig,
-    ListenerProtocol, MIN_SUPPORTED_SCHEMA_VERSION, ObservabilitySectionConfig, PoolSectionConfig,
-    ResilienceSectionConfig, RouteConfig, RuntimeSectionConfig, TaizConfig, TlsSectionConfig,
-    UpstreamGroupConfig,
+    BackendConfig, CURRENT_SCHEMA_VERSION, CacheSectionConfig, DefaultsConfig, DnsSectionConfig,
+    ListenerConfig, ListenerProtocol, MIN_SUPPORTED_SCHEMA_VERSION, ObservabilitySectionConfig,
+    PoolSectionConfig, ResilienceSectionConfig, RouteConfig, RuntimeSectionConfig, TaizConfig,
+    TlsSectionConfig, UpstreamGroupConfig,
 };
 pub use secrets::{DefaultSecretResolver, RedactedSecretValue, SecretReference, SecretResolver};
 pub use source::{

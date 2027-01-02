@@ -90,13 +90,48 @@ evidence is recorded.
 
 | Field | Required information |
 |---|---|
-| Name | `opentelemetry = "=0.27.1"`, `opentelemetry_sdk = "=0.27.1"`, `opentelemetry-otlp = "=0.27.0"`, `tracing-opentelemetry = "=0.27.0"` |
+| Name | `opentelemetry = "=0.27.1"`, `opentelemetry_sdk = "=0.27.1"`, `opentelemetry-otlp = "=0.27.0"`, `tracing-opentelemetry = "=0.28.0"` |
 | Upstream | `https://github.com/open-telemetry/opentelemetry-rust` |
 | License | `Apache-2.0` |
 | Purpose | Real OTLP HTTP-proto binary trace and metric export (`OtlpTelemetryHandle`) with configurable sampling, resource attributes, bounded flush, and graceful shutdown. |
 | Scope | Opt-in `otlp` feature in `crates/taiz-observability/src/otlp_exporter.rs` (composition root only; libraries never initialize providers). |
 | Note | OTLP **logs** export and `metrics-exporter-prometheus` are not enabled; Prometheus scraping is served directly via bounded std `PrometheusHttpServer` reusing `AtomicMetricsRegistry` (single metrics registry, zero duplicate system). |
 | Decision | **Wrap (feature-gated, composition root only)** |
+
+### 9. `lru`, `parking_lot`, `httpdate`, `sha2` (`WP-014` / `WP-015` — `taiz-cache`)
+
+| Field | Required information |
+|---|---|
+| Name | `lru = "=0.18.5"`, `parking_lot = "=0.12.5"`, `httpdate = "=1.0.4"`, `sha2 = "=0.10.9"`, `bytes = "=1.12.2"`, `http = "=1.6.0"` |
+| License | `MIT` (`lru`, `httpdate`), `MIT OR Apache-2.0` (`parking_lot`, `sha2`, `bytes`, `http`) |
+| Purpose | O(1) LRU victim ordering (`taiz-cache::eviction::lru`), low-overhead `RwLock`/`Mutex`/`Condvar`, RFC 9110 HTTP-date parsing/formatting, SHA-256 deterministic cache key & disk-envelope integrity checksums, zero-copy `Bytes` body sharing, and standard `http::HeaderMap`. |
+| Scope | `crates/taiz-cache` (zero `pingora` or `tokio` coupling). |
+| Alternatives evaluated | `pingora-cache::memory::MemCache` (test-only, unbounded, leaks Pingora types); `redis` (deferred — not cached locally and must remain optional). |
+| Security note | `unsafe_code = "forbid"` preserved across `taiz-cache`; disk filenames derive exclusively from SHA-256 hex digests; raw keys/URLs never appear in logs or metric labels. |
+| Decision | **Adopt** |
+
+### 10. `redis` (`taiz-cache` feature `redis`, `WP-015` L2 distributed cache)
+
+| Field | Required information |
+|---|---|
+| Name | `redis = "=1.8.6"` (`default-features = false`) |
+| Upstream | `https://github.com/redis-rs/redis-rs` |
+| License | `BSD-3-Clause` |
+| Purpose | Optional external L2 distributed cache provider (`RedisCacheStore`) with bounded timeouts, real `SET EX` TTL, namespace prefixing, SHA-256 `TZCH` envelope integrity verification, and redacted URL diagnostics. |
+| Scope | Opt-in `redis` feature in `crates/taiz-cache/src/providers/redis.rs`; Taiz builds and runs completely without Redis. |
+| Decision | **Wrap (feature-gated)** |
+
+### 11. `wasmtime` (`WP-018` — `crates/taiz-extensions-wasmtime`)
+
+| Field | Required information |
+|---|---|
+| Name | `wasmtime = "=52.0.1"` (`default-features = false`, `features = ["cranelift", "runtime", "std", "wat"]`) |
+| Upstream | `https://github.com/bytecodealliance/wasmtime` |
+| License | `Apache-2.0 WITH LLVM-exception` |
+| MSRV | `1.98.0` (compatible with workspace `rustc 1.100.0`) |
+| Purpose | Sandboxed WebAssembly extension runtime enforcing default-deny host capabilities, memory limits, fuel budgets, and epoch deadline interruption. |
+| Scope | Private to `crates/taiz-extensions-wasmtime/src/runtime.rs`; zero `wasmtime` types leak into public contracts. WASI, `threads`, `async`, and `component-model` intentionally disabled in MVP. |
+| Decision | **Wrap (isolated crate)** |
 
 ## Deferred & evaluated dependencies
 

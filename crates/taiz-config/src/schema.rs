@@ -35,6 +35,9 @@ pub struct TaizConfig {
     pub resilience: ResilienceSectionConfig,
     /// Observability settings.
     pub observability: ObservabilitySectionConfig,
+    /// Optional HTTP cache settings (`WP-014`, `WP-015`). Disabled by default.
+    #[serde(default)]
+    pub cache: CacheSectionConfig,
 }
 
 /// Runtime-level settings (worker topology changes require restart).
@@ -218,4 +221,41 @@ pub struct ObservabilitySectionConfig {
     pub telemetry_queue_capacity: usize,
     /// Optional OTLP endpoint (empty/`None` runs local-only without collector).
     pub otlp_endpoint: Option<String>,
+}
+
+/// HTTP cache configuration (`WP-014`, `WP-015`). Disabled by default for zero overhead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheSectionConfig {
+    /// Enables caching in the HTTP proxy pipeline (default `false`).
+    pub enabled: bool,
+    /// Logical namespace isolating tenants or config versions.
+    pub namespace: String,
+    /// Cache provider selection (`"memory_l1"` or `"tiered_l1_l3"`).
+    pub provider: String,
+    /// Eviction algorithm (`"lru"`).
+    pub eviction_policy: String,
+    /// Maximum number of L1 entries.
+    pub max_entries: usize,
+    /// Maximum total L1 bytes (metadata + body).
+    pub max_bytes: usize,
+    /// Maximum single cached object body size (bytes).
+    pub max_object_bytes: usize,
+    /// Default TTL in seconds when upstream omits freshness headers (`0` = require header/validator).
+    pub default_ttl_secs: u64,
+    /// Hard ceiling clamping upstream TTL values (seconds).
+    pub max_ttl_secs: u64,
+    /// Allow `stale-while-revalidate` (RFC 5861).
+    pub allow_stale_while_revalidate: bool,
+    /// Allow `stale-if-error` (RFC 5861).
+    pub allow_stale_if_error: bool,
+    /// Maximum concurrent waiters per key in single-flight coalescing.
+    pub single_flight_max_waiters: usize,
+    /// Maximum concurrent in-flight leader keys in single-flight coalescing.
+    pub single_flight_max_keys: usize,
+    /// Optional path prefix list excluded from caching.
+    pub excluded_path_prefixes: Vec<String>,
+    /// Optional L3 disk cache directory (used when `provider = "tiered_l1_l3"`).
+    pub l3_disk_path: Option<String>,
+    /// Optional L3 disk cache byte quota.
+    pub l3_max_bytes: usize,
 }

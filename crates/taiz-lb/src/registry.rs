@@ -10,6 +10,10 @@ use taiz_observability::{
     SharedErrorSource, TelemetrySink,
 };
 
+use crate::algorithms::consistent_hash::ConsistentHashFactory;
+use crate::algorithms::ewma::PeakEwmaFactory;
+use crate::algorithms::least_requests::LeastRequestsFactory;
+use crate::algorithms::p2c::PowerOfTwoChoicesFactory;
 use crate::algorithms::random::RandomFactory;
 use crate::algorithms::round_robin::RoundRobinFactory;
 use crate::algorithms::weighted_round_robin::WeightedRoundRobinFactory;
@@ -51,13 +55,17 @@ impl AlgorithmRegistry {
         }
     }
 
-    /// Creates the default WP-008 static registry with Round Robin, Weighted Round Robin, and Random.
+    /// Creates the default static registry with all 7 built-in algorithms.
     #[must_use]
     pub fn with_defaults() -> Self {
         let mut reg = Self::empty();
         reg.register_built_in(Arc::new(RoundRobinFactory));
         reg.register_built_in(Arc::new(WeightedRoundRobinFactory));
         reg.register_built_in(Arc::new(RandomFactory));
+        reg.register_built_in(Arc::new(LeastRequestsFactory));
+        reg.register_built_in(Arc::new(PowerOfTwoChoicesFactory));
+        reg.register_built_in(Arc::new(ConsistentHashFactory));
+        reg.register_built_in(Arc::new(PeakEwmaFactory));
         reg
     }
 

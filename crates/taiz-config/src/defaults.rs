@@ -1,8 +1,9 @@
 //! Explicit default constructors for every `TaizConfig` section (`WP-011` §4).
 
 use crate::schema::{
-    CURRENT_SCHEMA_VERSION, DefaultsConfig, DnsSectionConfig, ObservabilitySectionConfig,
-    PoolSectionConfig, ResilienceSectionConfig, RuntimeSectionConfig, TaizConfig, TlsSectionConfig,
+    CURRENT_SCHEMA_VERSION, CacheSectionConfig, DefaultsConfig, DnsSectionConfig,
+    ObservabilitySectionConfig, PoolSectionConfig, ResilienceSectionConfig, RuntimeSectionConfig,
+    TaizConfig, TlsSectionConfig,
 };
 
 impl Default for RuntimeSectionConfig {
@@ -90,6 +91,29 @@ impl Default for ObservabilitySectionConfig {
     }
 }
 
+impl Default for CacheSectionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            namespace: "default".to_owned(),
+            provider: "memory_l1".to_owned(),
+            eviction_policy: "lru".to_owned(),
+            max_entries: 4_096,
+            max_bytes: 64 * 1024 * 1024,
+            max_object_bytes: 1024 * 1024,
+            default_ttl_secs: 0,
+            max_ttl_secs: 3_600,
+            allow_stale_while_revalidate: true,
+            allow_stale_if_error: true,
+            single_flight_max_waiters: 64,
+            single_flight_max_keys: 1_024,
+            excluded_path_prefixes: Vec::new(),
+            l3_disk_path: None,
+            l3_max_bytes: 256 * 1024 * 1024,
+        }
+    }
+}
+
 impl Default for TaizConfig {
     fn default() -> Self {
         Self {
@@ -103,6 +127,7 @@ impl Default for TaizConfig {
             pool: PoolSectionConfig::default(),
             resilience: ResilienceSectionConfig::default(),
             observability: ObservabilitySectionConfig::default(),
+            cache: CacheSectionConfig::default(),
         }
     }
 }

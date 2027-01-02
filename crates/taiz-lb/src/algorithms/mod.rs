@@ -3,6 +3,10 @@
 //! Each load-balancing algorithm resides in its own isolated source module and
 //! receives optional post-selection [`crate::SelectionFeedback`] hooks.
 
+pub mod consistent_hash;
+pub mod ewma;
+pub mod least_requests;
+pub mod p2c;
 pub mod random;
 pub mod round_robin;
 pub mod weighted_round_robin;

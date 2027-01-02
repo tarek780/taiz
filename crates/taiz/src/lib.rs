@@ -5,13 +5,18 @@
 //! routing (`routing`), runtime snapshot lifecycle (`runtime`), HTTP pipeline (`pipeline`),
 //! and engine adapters (`engine`).
 
+pub use taiz_cache as cache;
 pub use taiz_config as config;
 pub use taiz_domain as domain;
+#[cfg(feature = "wasmtime")]
+pub use taiz_extensions_wasmtime as extensions;
 pub use taiz_lb as lb;
 pub use taiz_network as network;
 pub use taiz_observability as observability;
 
 pub mod engine;
+#[cfg(feature = "http3")]
+pub mod http3_bridge;
 pub mod pipeline;
 #[path = "resilience_bridge.rs"]
 pub mod resilience;

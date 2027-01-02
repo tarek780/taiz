@@ -249,6 +249,22 @@ pub fn diff_configs(old: &TaizConfig, new: &TaizConfig) -> ConfigDiff {
             summary: Arc::from("observability settings updated"),
         });
     }
+    if old.cache != new.cache {
+        let class = if old.cache.provider != new.cache.provider
+            || old.cache.l3_disk_path != new.cache.l3_disk_path
+            || old.cache.eviction_policy != new.cache.eviction_policy
+        {
+            ReloadClass::StagedReconfiguration
+        } else {
+            ReloadClass::HotReload
+        };
+        changes.push(ConfigChange {
+            path: Arc::from("cache"),
+            kind: ChangeKind::Modified,
+            reload_class: class,
+            summary: Arc::from("cache configuration updated"),
+        });
+    }
 
     ConfigDiff { changes }
 }

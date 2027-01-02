@@ -39,6 +39,7 @@ pub fn parse_toml_config(source_name: &str, raw_toml: &str) -> Result<TaizConfig
             "pool",
             "resilience",
             "observability",
+            "cache",
         ],
     )?;
 
@@ -548,6 +549,144 @@ pub fn parse_toml_config(source_name: &str, raw_toml: &str) -> Result<TaizConfig
             tbl,
             "otlp_endpoint",
         )?;
+    }
+
+    if let Some(tbl) = get_opt_table(source_name, "cache", root, "cache")? {
+        ensure_known_keys(
+            source_name,
+            "cache",
+            tbl,
+            &[
+                "enabled",
+                "namespace",
+                "provider",
+                "eviction_policy",
+                "max_entries",
+                "max_bytes",
+                "max_object_bytes",
+                "default_ttl_secs",
+                "max_ttl_secs",
+                "allow_stale_while_revalidate",
+                "allow_stale_if_error",
+                "single_flight_max_waiters",
+                "single_flight_max_keys",
+                "excluded_path_prefixes",
+                "l3_disk_path",
+                "l3_max_bytes",
+            ],
+        )?;
+        if let Some(b) = get_opt_bool(source_name, "cache.enabled", tbl, "enabled")? {
+            cfg.cache.enabled = b;
+        }
+        if let Some(s) = get_opt_str(source_name, "cache.namespace", tbl, "namespace")? {
+            cfg.cache.namespace = s;
+        }
+        if let Some(s) = get_opt_str(source_name, "cache.provider", tbl, "provider")? {
+            cfg.cache.provider = s;
+        }
+        if let Some(s) = get_opt_str(source_name, "cache.eviction_policy", tbl, "eviction_policy")?
+        {
+            cfg.cache.eviction_policy = s;
+        }
+        if let Some(n) = get_opt_u64(source_name, "cache.max_entries", tbl, "max_entries")? {
+            cfg.cache.max_entries = usize::try_from(n)
+                .map_err(|_| parse_err(source_name, "cache.max_entries", "usize overflow"))?;
+        }
+        if let Some(n) = get_opt_u64(source_name, "cache.max_bytes", tbl, "max_bytes")? {
+            cfg.cache.max_bytes = usize::try_from(n)
+                .map_err(|_| parse_err(source_name, "cache.max_bytes", "usize overflow"))?;
+        }
+        if let Some(n) = get_opt_u64(
+            source_name,
+            "cache.max_object_bytes",
+            tbl,
+            "max_object_bytes",
+        )? {
+            cfg.cache.max_object_bytes = usize::try_from(n)
+                .map_err(|_| parse_err(source_name, "cache.max_object_bytes", "usize overflow"))?;
+        }
+        if let Some(n) = get_opt_u64(
+            source_name,
+            "cache.default_ttl_secs",
+            tbl,
+            "default_ttl_secs",
+        )? {
+            cfg.cache.default_ttl_secs = n;
+        }
+        if let Some(n) = get_opt_u64(source_name, "cache.max_ttl_secs", tbl, "max_ttl_secs")? {
+            cfg.cache.max_ttl_secs = n;
+        }
+        if let Some(b) = get_opt_bool(
+            source_name,
+            "cache.allow_stale_while_revalidate",
+            tbl,
+            "allow_stale_while_revalidate",
+        )? {
+            cfg.cache.allow_stale_while_revalidate = b;
+        }
+        if let Some(b) = get_opt_bool(
+            source_name,
+            "cache.allow_stale_if_error",
+            tbl,
+            "allow_stale_if_error",
+        )? {
+            cfg.cache.allow_stale_if_error = b;
+        }
+        if let Some(n) = get_opt_u64(
+            source_name,
+            "cache.single_flight_max_waiters",
+            tbl,
+            "single_flight_max_waiters",
+        )? {
+            cfg.cache.single_flight_max_waiters = usize::try_from(n).map_err(|_| {
+                parse_err(
+                    source_name,
+                    "cache.single_flight_max_waiters",
+                    "usize overflow",
+                )
+            })?;
+        }
+        if let Some(n) = get_opt_u64(
+            source_name,
+            "cache.single_flight_max_keys",
+            tbl,
+            "single_flight_max_keys",
+        )? {
+            cfg.cache.single_flight_max_keys = usize::try_from(n).map_err(|_| {
+                parse_err(
+                    source_name,
+                    "cache.single_flight_max_keys",
+                    "usize overflow",
+                )
+            })?;
+        }
+        if let Some(item) = tbl.get("excluded_path_prefixes") {
+            let arr = item.as_array().ok_or_else(|| {
+                parse_err(
+                    source_name,
+                    "cache.excluded_path_prefixes",
+                    "expected array of strings",
+                )
+            })?;
+            let mut prefixes = Vec::with_capacity(arr.len());
+            for elem in arr.iter() {
+                let s = elem.as_str().ok_or_else(|| {
+                    parse_err(
+                        source_name,
+                        "cache.excluded_path_prefixes",
+                        "expected string element",
+                    )
+                })?;
+                prefixes.push(s.to_owned());
+            }
+            cfg.cache.excluded_path_prefixes = prefixes;
+        }
+        cfg.cache.l3_disk_path =
+            get_opt_str(source_name, "cache.l3_disk_path", tbl, "l3_disk_path")?;
+        if let Some(n) = get_opt_u64(source_name, "cache.l3_max_bytes", tbl, "l3_max_bytes")? {
+            cfg.cache.l3_max_bytes = usize::try_from(n)
+                .map_err(|_| parse_err(source_name, "cache.l3_max_bytes", "usize overflow"))?;
+        }
     }
 
     Ok(cfg)

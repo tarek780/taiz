@@ -8,12 +8,21 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 
+[features]
+default = []
+http3 = ["taiz-network/http3-quinn"]
+wasmtime = ["dep:taiz-extensions-wasmtime"]
+
 [dependencies]
 anyhow = "=1.0.105"
 arc-swap = "=1.9.5"
+bytes = "=1.12.2"
+http = "=1.6.0"
 pingora = { version = "=0.9.1", features = ["proxy"] }
+taiz-cache = { version = "0.1.5", path = "../taiz-cache" }
 taiz-config = { version = "0.1.4", path = "../taiz-config" }
 taiz-domain = { version = "0.1.4", path = "../taiz-domain" }
+taiz-extensions-wasmtime = { version = "0.1.5", path = "../taiz-extensions-wasmtime", optional = true }
 taiz-lb = { version = "0.1.4", path = "../taiz-lb" }
 taiz-network = { version = "0.1.4", path = "../taiz-network" }
 taiz-observability = { version = "0.1.4", path = "../taiz-observability", features = ["subscriber"] }

@@ -34,6 +34,7 @@ pub use dns::{
 pub use errors::{DnsErrorKind, NetworkError, NetworkErrorCode};
 pub use http3::{
     DeferredQuinnH3Adapter, Http3Capabilities, Http3Config, Http3Provider, SelectedHttp3Provider,
+    format_alt_svc_header,
 };
 pub use lifecycle::{ConnectionAdmissionState, ConnectionGuard, ConnectionTracker};
 pub use observability::{NetworkMetrics, NetworkMetricsSnapshot};

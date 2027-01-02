@@ -11,7 +11,15 @@ use taiz_domain::{BackendId, Host, HttpMethod, PathPrefix, Port, RouteId, Upstre
 use crate::diagnostics::{ConfigDiagnostic, ValidationReport};
 use crate::schema::{ListenerProtocol, TaizConfig, TlsSectionConfig};
 
-const SUPPORTED_LB_ALGORITHMS: &[&str] = &["round-robin", "weighted-round-robin", "random"];
+const SUPPORTED_LB_ALGORITHMS: &[&str] = &[
+    "round-robin",
+    "weighted-round-robin",
+    "random",
+    "least-requests",
+    "power-of-two-choices",
+    "consistent-hash",
+    "peak-ewma",
+];
 
 /// Runs structural, semantic, and cross-component validation across `cfg`.
 pub fn validate_config(cfg: &TaizConfig, report: &mut ValidationReport) {
@@ -324,6 +332,75 @@ pub fn validate_config(cfg: &TaizConfig, report: &mut ValidationReport) {
             "CONFIG_INVALID_QUEUE_SIZE",
             "observability.telemetry_queue_capacity must be >= 1",
         ));
+    }
+
+    // 6. Cache validation (`WP-014`, `WP-015`).
+    if !matches!(
+        cfg.cache.provider.as_str(),
+        "memory_l1" | "tiered_l1_l3" | "redis_l2" | "http_external"
+    ) {
+        report.push(ConfigDiagnostic::error(
+            "cache.provider",
+            "CONFIG_INVALID_CACHE_PROVIDER",
+            format!("unsupported cache provider '{}'", cfg.cache.provider),
+        ));
+    }
+    if !matches!(
+        cfg.cache.eviction_policy.as_str(),
+        "lru" | "fifo" | "lfu" | "clock"
+    ) {
+        report.push(ConfigDiagnostic::error(
+            "cache.eviction_policy",
+            "CONFIG_INVALID_CACHE_EVICTION",
+            format!(
+                "unsupported cache eviction_policy '{}'",
+                cfg.cache.eviction_policy
+            ),
+        ));
+    }
+    if cfg.cache.namespace.is_empty() {
+        report.push(ConfigDiagnostic::error(
+            "cache.namespace",
+            "CONFIG_INVALID_CACHE_NAMESPACE",
+            "cache.namespace must not be empty",
+        ));
+    }
+    if cfg.cache.max_object_bytes > cfg.cache.max_bytes {
+        report.push(
+            ConfigDiagnostic::error(
+                "cache.max_object_bytes",
+                "CONFIG_CACHE_SIZE_ORDER",
+                "cache.max_object_bytes must not exceed cache.max_bytes",
+            )
+            .with_related("cache.max_bytes"),
+        );
+    }
+    if cfg.cache.default_ttl_secs > cfg.cache.max_ttl_secs {
+        report.push(
+            ConfigDiagnostic::error(
+                "cache.default_ttl_secs",
+                "CONFIG_TTL_ORDER",
+                "cache.default_ttl_secs must not exceed cache.max_ttl_secs",
+            )
+            .with_related("cache.max_ttl_secs"),
+        );
+    }
+    if cfg.cache.enabled && (cfg.cache.max_entries == 0 || cfg.cache.max_bytes == 0) {
+        report.push(ConfigDiagnostic::error(
+            "cache",
+            "CONFIG_INVALID_CACHE_BOUNDS",
+            "cache.max_entries and cache.max_bytes must be > 0 when cache is enabled",
+        ));
+    }
+    if cfg.cache.provider == "tiered_l1_l3" && cfg.cache.l3_disk_path.is_none() {
+        report.push(
+            ConfigDiagnostic::error(
+                "cache.l3_disk_path",
+                "CONFIG_CACHE_MISSING_DISK_PATH",
+                "cache.l3_disk_path is required when cache.provider = \"tiered_l1_l3\"",
+            )
+            .with_related("cache.provider"),
+        );
     }
 }
 
